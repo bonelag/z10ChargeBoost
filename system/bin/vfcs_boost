@@ -228,7 +228,7 @@ IBAT_PREV_DEFAULT=11500
 #         ① IBAT_VER<=5 且值恰为 9000 → 判定为 v5 的旧默认，抬到 14100
 #         ② 其余值（用户手改过的，如 11500/8000/6400）→ 一律保留，不动
 #         ③ 无标记 → 用新默认 14100
-IBAT_VER=6
+IBAT_VER=8
 IBAT_MIGRATE=0
 PROFILE_LOADING=0
 MIGRATING=0
@@ -241,17 +241,17 @@ SAFE_HIGH=5800
 SAFE_DROP_STEP=400
 SAFE_LOCK_SEC=30
 
-# 实测有效的电流台阶列表（来自 V2507A DT vivo,normal-tc-data-4）：
-#   15600 / 11720 / 9720 / 7720 / 6056 mA
-VALID_CURRENTS="6056 7720 9720 11720 15600"
+# 实测有效的电流台阶列表（含 V2507A DT 台阶及 60/70/80/90W 预设点）：
+#   6056 / 7720 / 9720 / 11720 / 13300 / 15600 / 17800 / 20000 mA
+VALID_CURRENTS="6056 7720 9720 11720 13300 15600 17800 20000"
 
 # ★ V2507A 原生上限：
-#   /sys/firmware/devicetree/base/vfcs/vivo,fchg-curr-max-ma = 15600
-#   （PPS 上限 10000mA / UFCS 上限 8000mA / vivo,max-power-current-limit-ma = 15680）。
-#   vfcs-core.ko 内核回调会在 DCHG_FCC 层把最终电流钳制在 DT 上限以内。
-CAL_OC=0                 # Overclock switch: 0=device DT limit only, 1=allow up to CAL_OC_MAX
-CAL_OC_MAX=15600         # Native device DT max is 15600
-CAL_MAX=15600            # Compat fallback when DT is completely unreadable
+#   DT 标定 /sys/firmware/devicetree/base/vfcs/vivo,fchg-curr-max-ma = 15600 (~70W)
+#   模块放开上限至 20000mA (~90W @ 4.50V)，由实际协议与适配器 PDO 兜底。
+#   vfcs-core.ko 内核回调会在 DCHG_FCC 层执行最终约束。
+CAL_OC=1                 # Overclock switch: 0=device DT limit only, 1=allow up to CAL_OC_MAX (90W / 20000mA)
+CAL_OC_MAX=20000         # Unlocked module max: 20000mA (~90W at 4.50V)
+CAL_MAX=20000            # Compat fallback when DT is completely unreadable
 # 绝对上限保护线：任何情况下都不允许超过它。
 #   20000 是 PMIC 判决层能接受的最大量级（实测 20000 可写入），
 #   再高就纯属误填，没有物理意义。
@@ -337,7 +337,7 @@ cal_max() {
 	else
 		# 读不到 DT：不编造，用 CAL_MAX 兜底并记录（WebUI 会显示 calDt=null）
 		v="$CAL_MAX"
-		case "$v" in ''|*[!0-9]*) v=15600 ;; esac
+		case "$v" in ''|*[!0-9]*) v=20000 ;; esac
 	fi
 
 	# 绝对保护线：任何情形都不允许超过
@@ -488,12 +488,12 @@ LOG_EN=1
 #   【为什么】emit_json 里原来有 2 次 $( _prof_flag CAL_OC ) / $( _prof_flag LOG_EN )，
 #     每次 fork 一个子 shell（要把 6000 行脚本再解析一遍），实测各 ~40ms。
 #     这里改成同 shell 内的一遍 while read，几个值一起拿到，零 fork。
-PLF_CAL_OC="0"
+PLF_CAL_OC="1"
 PLF_LOG_EN="1"
 PLF_SAFE_EN="1"
 PLF_THERM_EN="1"
 prof_live_flags() {
-	PLF_CAL_OC="0"; PLF_LOG_EN="1"; PLF_SAFE_EN="1"; PLF_THERM_EN="1"
+	PLF_CAL_OC="1"; PLF_LOG_EN="1"; PLF_SAFE_EN="1"; PLF_THERM_EN="1"
 	[ -f "$PROFILE_FILE" ] || return 0
 	local _k _v
 	while IFS='=' read -r _k _v; do
@@ -2428,6 +2428,24 @@ load_profile() {
 	# 由三个温控参数派生板级阈值（保证状态机与界面同源）
 	therm_sync
 
+	# ★ v3579 (90W unlock migration):
+	#   Upgrade IBAT_VER <= 7 profiles so CAL_OC=1 unlocks 20000mA (90W) ceiling
+	#   without altering any user-set VOTE_IBAT or segment currents.
+	if [ "$MIGRATING" != "1" ] && [ "$_iv" != "$IBAT_VER" ]; then
+		case "$_iv" in
+			''|*[!0-9]*)
+				CAL_OC=1
+				IBAT_MIGRATE=1
+				;;
+			*)
+				if [ "$_iv" -le 7 ]; then
+					CAL_OC=1
+					IBAT_MIGRATE=1
+				fi
+				;;
+		esac
+	fi
+
 	# ★ v3541：把分段边界（T1..T4）钳制到停止线（SOC_MAX）之内。
 	#   【为什么必须放在这里】SOC_MAX 从 profile 读进来之后、任何
 	#   target_current() / emit_json() 调用之前。load_profile 是所有配置
@@ -2467,7 +2485,7 @@ load_profile() {
 			log "Legacy current ladder (SOC pre-stepdown) detected; upgraded to uniform ${I_LOW}mA"
 		fi
 		if [ "$_im" = "1" ]; then
-			log "Total current limit aligned to ${VOTE_IBAT}mA (default 9000; manual edits preserved)"
+			log "Profile migrated to IBAT_VER=${IBAT_VER} (CAL_OC=${CAL_OC}, VOTE_IBAT=${VOTE_IBAT}mA)"
 		fi
 		# PROFILE_LOADING 必须先清零，否则 write_profile 内部的 load_profile
 		#   会被重入保护挡掉、读不到配置；改用 MIGRATING 阻止自我递归。
@@ -3394,8 +3412,10 @@ write_profile() {
 	#   原来两者共用同一条路径，导致每次重载都把用户值抹回上限 ——
 	#   这就是「设置好会自动弹回」的真正来源。
 	if [ "$MIGRATING" = "1" ]; then
+		# All profile fields (including migrated CAL_OC / VOTE_IBAT) are already
+		# loaded in memory by load_profile(); do NOT call load_profile again here
+		# or it would re-read the stale disk file and clobber migrated values.
 		APPLY_DEFAULTS_KEEP_I=1
-		load_profile
 		apply_defaults "$a"
 		APPLY_DEFAULTS_KEEP_I=0
 	else
@@ -3404,6 +3424,9 @@ write_profile() {
 	fi
 
 	save_profile || return 1
+
+	# Migration only needs to persist the upgraded profile; never spawn/stop daemon here.
+	[ "$MIGRATING" = "1" ] && return 0
 
 	if [ "$a" = "3" ]; then
 
@@ -3806,7 +3829,7 @@ read_input_power() {
 
 SESSION_FILE="/data/adb/v2507a_charge_boost.session"
 
-MOD_FINGERPRINTS="9720 11500 15600 11720 7720 6056 5765 4600 4631"
+MOD_FINGERPRINTS="9720 11500 15600 11720 7720 6056 5765 4600 4631 13300 17800 20000"
 
 read_boot_id() {
 	cat /proc/sys/kernel/random/boot_id 2>/dev/null
@@ -5395,7 +5418,7 @@ emit_json() {
 		fi
 	else
 		_cap_live="$(cal_max 2>/dev/null)"
-		case "$_cap_live" in ''|*[!0-9]*) _cap_live=15600 ;; esac
+		case "$_cap_live" in ''|*[!0-9]*) _cap_live=20000 ;; esac
 	fi
 
 	# ★ v3543：复用上面 prof_live_flags 的结果，不再单独 fork 一次。
@@ -5627,35 +5650,43 @@ refresh_cache() {
 	return 0
 }
 
-_vote_set() {
+_sync_cache_after_set() {
+	# Atomically refresh status.json after setcal/setoc so WebUI immediately reads
+	# the newly saved profile values (even while unplugged or mid-daemon-cycle).
+	local _ct="${CACHE_FILE}.set.$$"
+	emit_json > "$_ct" 2>/dev/null
+	if [ -s "$_ct" ]; then
+		mv -f "$_ct" "$CACHE_FILE" 2>/dev/null || rm -f "$_ct" 2>/dev/null
+	else
+		rm -f "$_ct" 2>/dev/null
+	fi
+	return 0
+}
+
+# Validate and apply one key/value in memory (caller must have run load_profile).
+_apply_kv() {
 	local _k=$1 _v=$2
 
-	# 先读回现有配置，保证只覆盖被修改的那一项，其余（含 I_*/温控）保持不变。
-	load_profile
+	if [ "$_k" = "vote_target" ]; then
+		VOT_OK=""
+		VOT_BACKEND=""
+		return 0
+	fi
 
-	case "$_k" in
-		vote_target)
-			# 保留这个键只为兼容旧版 WebUI 的调用，收到即回成功。
-			VOT_OK=""
-			VOT_BACKEND=""
-			return 0
-			;;
-		vote_mode|vote_ibat|vote_t1|vote_t2|vote_t3|vote_t4|vote_t5)
-			case "$_v" in
-				''|*[!0-9]*) echo "ERR: Value must be a non-negative integer (got '$_v')"; return 1 ;;
-			esac
-			;;
-		*)
-			echo "ERR: Unknown direct-control key $_k"
+	case "$_v" in
+		''|*[!0-9]*)
+			echo "ERR: Value must be a non-negative integer (got '$_v')"
 			return 1
 			;;
 	esac
 
 	case "$_k" in
 		vote_mode)
-
+			case "$_v" in
+				0|1) ;;
+				*) echo "ERR: vote_mode must be 0 or 1"; return 1 ;;
+			esac
 			if [ "$_v" = "1" ]; then
-				load_profile
 				VOT_OK=""; VOT_BACKEND=""
 				votable_ready
 				if [ "$VOT_OK" != "1" ]; then
@@ -5666,15 +5697,11 @@ _vote_set() {
 			fi
 			VOTE_MODE=$_v
 			;;
-		vote_target)
-			: ;;
 		vote_ibat)
-
 			if [ "$_v" -lt "$VOTE_FLOOR_MIN" ]; then
 				echo "ERR: Total current limit $_v below safety floor ${VOTE_FLOOR_MIN}mA (~13W deadzone; 0 stalls charging)"
 				return 1
 			fi
-
 			if [ "$_v" -gt "$CAL_ABS_HARD" ]; then
 				echo "ERR: Total current limit $_v exceeds ${CAL_ABS_HARD}mA (current device max $(cal_max))"
 				return 1
@@ -5682,7 +5709,6 @@ _vote_set() {
 			VOTE_IBAT=$_v
 			;;
 		vote_t1|vote_t2|vote_t3|vote_t4|vote_t5)
-
 			if [ "$_v" -gt 1200 ]; then
 				echo "ERR: Temp threshold $_v exceeds 1200 (=120.0C); check unit (0.1C)"
 				return 1
@@ -5695,37 +5721,10 @@ _vote_set() {
 				vote_t5) VOTE_T5=$_v ;;
 			esac
 			;;
-		*)
-			echo "ERR: Unknown direct-control key $_k"
-			return 1
-			;;
-	esac
-
-	# 落盘统一出口（v3.5.11 起只有 save_profile 一处写 profile）
-	save_profile || { echo "ERR: Failed to save profile"; return 1; }
-
-	echo "OK $_k=$_v"
-	return 0
-}
-
-# ---- Thermal / safety parameter write (called by WebUI) ----
-#   Units: therm_start/therm_stop = 0.1C; safe_cap = mA (0=reactive, no static cap)
-_cfg_set() {
-	local _k=$1 _v=$2
-
-	# 先读回现有配置，保证只覆盖被修改的那一项，其余保持不变。
-	load_profile
-
-	case "$_v" in
-		''|*[!0-9]*) echo "ERR: Value must be a non-negative integer (got '$_v')"; return 1 ;;
-	esac
-
-	case "$_k" in
 		therm_en)
 			case "$_v" in 0|1) THERM_EN=$_v ;; *) echo "ERR: therm_en must be 0/1"; return 1 ;; esac
 			;;
 		therm_start)
-			# 合理区间 30.0~100.0C
 			[ "$_v" -lt 300 ] && { echo "ERR: Throttle start temp $_v below 30.0C"; return 1; }
 			[ "$_v" -gt 1000 ] && { echo "ERR: Throttle start temp $_v above 100.0C (check 0.1C unit)"; return 1; }
 			THERM_START=$_v
@@ -5739,7 +5738,6 @@ _cfg_set() {
 			case "$_v" in 0|1) SAFE_EN=$_v ;; *) echo "ERR: safe_en must be 0/1"; return 1 ;; esac
 			;;
 		safe_cap)
-			# 0 = 反应式（跟随观测掉档，不静态封顶）
 			if [ "$_v" -gt 0 ]; then
 				[ "$_v" -lt 1000 ] && { echo "ERR: Safety cap $_v below 1000mA (~13W deadzone)"; return 1; }
 				[ "$_v" -gt 20000 ] && { echo "ERR: Safety cap $_v exceeds 20000mA"; return 1; }
@@ -5747,9 +5745,6 @@ _cfg_set() {
 			SAFE_CAP=$_v
 			;;
 		soc_stop)
-			# ★ v3536：停止介入电量（%）。
-			#   语义：SOC 超过这个值后模块不再写节点，把控制权交回系统。
-			#   100 = 一直管到满。
 			[ "$_v" -lt "$SOC_STOP_MIN" ] && {
 				echo "ERR: Stop SOC $_v% below min ${SOC_STOP_MIN}%"
 				return 1
@@ -5765,31 +5760,20 @@ _cfg_set() {
 			SOC_MAX=$_v
 			;;
 		cal_oc)
-			# ★ v3515：超频档开关（默认 0）
 			case "$_v" in
 				0|1) ;;
 				*) echo "ERR: Overclock switch must be 0 (off) or 1 (on)"; return 1 ;;
 			esac
-
-			# 记录切换前的旧上限，用于判断「段位值是否恰好等于旧上限」
 			local _oldcap _newcap
 			_oldcap=$(cal_max 2>/dev/null)
 			case "$_oldcap" in ''|*[!0-9]*) _oldcap=0 ;; esac
 
 			CAL_OC=$_v
-			# 上限缓存必须失效：cal_max() 依赖 CAL_OC，不刷新会继续吐旧值
 			cal_max_refresh
 
 			_newcap=$(cal_max 2>/dev/null)
 			case "$_newcap" in ''|*[!0-9]*) _newcap=0 ;; esac
 
-			# 【为什么要把段位一起抬/降】
-			#   如果只改上限而不动段位，用户点「开启超频档」后会发现
-			#   段位表还是 14100、总闸还是 14100 —— 因为 profile 里存着旧值，
-			#   load_profile 读回旧值就不再套默认。表现为「开关点了没反应」。
-			#   迁移条件很保守：只动「恰好等于旧上限」的项 ——
-			#   这说明它是跟着上限自动铺的值，不是用户手动选的。
-			#   用户手动设过更低值的，一律保留。
 			if [ "$_oldcap" -gt 0 ] && [ "$_newcap" -gt 0 ] && \
 			   [ "$_oldcap" != "$_newcap" ]; then
 				[ "$I_LOW"  = "$_oldcap" ] && I_LOW="$_newcap"
@@ -5799,9 +5783,6 @@ _cfg_set() {
 				[ "$I_LOW2" = "$_oldcap" ] && I_LOW2="$_newcap"
 				[ "$VOTE_IBAT" = "$_oldcap" ] && VOTE_IBAT="$_newcap"
 
-				# 新上限比旧的低（关超频）时，超出的值必须压回来，
-				# 否则 profile 里会留下越界值，下次 load_profile 才钳制，
-				# 中间窗口内 emit_json 会报出与实际不符的数字。
 				[ "$I_LOW"  -gt "$_newcap" ] && I_LOW="$_newcap"
 				[ "$I_MID"  -gt "$_newcap" ] && I_MID="$_newcap"
 				[ "$I_PEAK" -gt "$_newcap" ] && I_PEAK="$_newcap"
@@ -5813,87 +5794,76 @@ _cfg_set() {
 			fi
 			;;
 		log_en)
-			# ★ v3517：日志总开关
 			case "$_v" in
 				0|1) LOG_EN=$_v ;;
 				*) echo "ERR: Log switch must be 0 (off) or 1 (on)"; return 1 ;;
 			esac
 			;;
+		low|mid|peak|mid2|low2)
+			local _cap
+			_cap=$(cal_max)
+			if [ "$_v" -gt "$_cap" ]; then
+				echo "ERR: Value $_v exceeds device max $_cap mA"
+				return 1
+			fi
+			case "$_k" in
+				low)  I_LOW=$_v  ;;
+				mid)  I_MID=$_v  ;;
+				peak) I_PEAK=$_v ;;
+				mid2) I_MID2=$_v ;;
+				low2) I_LOW2=$_v ;;
+			esac
+			;;
 		*)
-			echo "ERR: Unknown parameter $_k"
+			echo "ERR: Unknown parameter $_k (use low|mid|peak|mid2|low2 or an Advanced key)"
 			return 1
 			;;
 	esac
+	return 0
+}
 
-	# 交叉校验：停止温度必须高于开始温度
+_vote_set() {
+	set_cal "$1" "$2"
+}
+
+_cfg_set() {
+	set_cal "$1" "$2"
+}
+
+# Batch write: setcal k1 v1 k2 v2 ...
+# Loads profile ONCE, validates & applies all pairs in memory (including cal_oc
+# refreshing cal_max before subsequent segment keys), saves profile ONCE, and
+# refreshes status.json atomically ONCE so WebUI never stalls or snaps back.
+_cal_batch() {
+	local _k _v _done=0 _err=""
+
+	load_profile
+
+	while [ $# -ge 2 ]; do
+		_k=$1
+		_v=$2
+		shift 2
+		[ -z "$_k" ] && continue
+
+		if ! _apply_kv "$_k" "$_v"; then
+			return 1
+		fi
+		_done=$((_done + 1))
+	done
+
+	if [ $# -eq 1 ]; then
+		echo "ERR: Missing value for key $1"
+		return 1
+	fi
+
 	if [ "$THERM_EN" = "1" ] && [ "$THERM_STOP" -le "$THERM_START" ]; then
 		echo "ERR: Stop temp (${THERM_STOP}) must be higher than throttle start temp (${THERM_START})"
 		return 1
 	fi
 
 	save_profile || { echo "ERR: Failed to save profile"; return 1; }
+	_sync_cache_after_set
 
-	# ★ v3519：开关类参数（cal_oc / log_en）落盘后立刻同步 status.json。
-	#
-	#   理由与 setoc 那段相同：守护进程的 do_once 在充电时要跑十几秒，
-	#   前端每 2 秒轮询 status.json，会读到旧值 → 界面「弹回」。
-	#   这里就地改掉对应字段，前端立刻看到正确状态。
-	#   只处理会影响 UI 开关状态的键，其余键不动（避免无谓改写）。
-	case "$_k" in
-		cal_oc)
-			if [ -f "$CACHE_FILE" ]; then
-				local _tc="${CACHE_FILE}.cfg.$$"
-				sed -e "s/\"calOc\":[0-9]*/\"calOc\":$CAL_OC/" \
-				    -e "s/\"calMax\":[0-9]*/\"calMax\":$(cal_max)/" \
-				    "$CACHE_FILE" > "$_tc" 2>/dev/null
-				[ -s "$_tc" ] && mv -f "$_tc" "$CACHE_FILE" 2>/dev/null || rm -f "$_tc" 2>/dev/null
-			fi
-			;;
-		log_en)
-			if [ -f "$CACHE_FILE" ]; then
-				local _tl="${CACHE_FILE}.cfg.$$"
-				sed "s/\"logEn\":[0-9]*/\"logEn\":$LOG_EN/" \
-				    "$CACHE_FILE" > "$_tl" 2>/dev/null
-				[ -s "$_tl" ] && mv -f "$_tl" "$CACHE_FILE" 2>/dev/null || rm -f "$_tl" 2>/dev/null
-			fi
-			;;
-	esac
-
-	echo "OK $_k=$_v"
-	return 0
-}
-
-# 批量写入：setcal k1 v1 k2 v2 ...
-# 逐项先做校验并更新内存变量，全部合法才落盘一次。
-# 目的：前端一次保存多个参数时，把 N 次进程 fork 压成1 次——
-#       旧实现每项都 fork 一遍完整脚本再各自写一次 profile，
-#       在 WebUI 上表现为"每次保存都卡一下"。
-# 任一项非法则回显是哪个键出错（前面的项已按单项语义落盘，
-# 与用户"改一项保存一项"的直觉一致，不做静默回滚）。
-_cal_batch() {
-	local _n=$# _i=1 _k _v _err="" _done=0
-
-	while [ "$_i" -lt "$_n" ]; do
-		_k=$1
-		_v=$2
-		shift 2
-		_i=$((_i + 2))
-
-		[ -z "$_k" ] && continue
-
-		if ! _out=$(set_cal "$_k" "$_v" 2>&1); then
-			_err="$_k -> $(echo "$_out" | sed 's/^ERR: *//' | head -1)"
-			break
-		fi
-		_done=$((_done + 1))
-	done
-
-	if [ -n "$_err" ]; then
-		echo "ERR: $_err"
-		return 1
-	fi
-
-	# 让守护进程尽快看到新配置（指纹变化即热重载）
 	echo "OK batch=$_done"
 	return 0
 }
@@ -5901,42 +5871,17 @@ _cal_batch() {
 set_cal() {
 	local _seg=$1 _val=$2
 
-	case "$_seg" in
-		vote_mode|vote_target|vote_ibat|vote_t1|vote_t2|vote_t3|vote_t4|vote_t5)
-			_vote_set "$_seg" "$_val"
-			return $?
-			;;
-		therm_en|therm_start|therm_stop|safe_en|safe_cap|cal_oc|log_en|soc_stop)
-			_cfg_set "$_seg" "$_val"
-			return $?
-			;;
-	esac
+	load_profile
 
-	case "$_seg" in
-		low|mid|peak|mid2|low2) ;;
-		*) echo "ERR: Segment must be low|mid|peak|mid2|low2 (or an Advanced key)"; return 1 ;;
-	esac
+	_apply_kv "$_seg" "$_val" || return 1
 
-	local _cap
-	_cap=$(cal_max)
-	case "$_val" in
-		''|*[!0-9]*) echo "ERR: Value must be a non-negative integer (got '$_val')"; return 1 ;;
-	esac
-	if [ "$_val" -gt "$_cap" ]; then
-		echo "ERR: Value $_val exceeds device max $_cap mA"
+	if [ "$THERM_EN" = "1" ] && [ "$THERM_STOP" -le "$THERM_START" ]; then
+		echo "ERR: Stop temp (${THERM_STOP}) must be higher than throttle start temp (${THERM_START})"
 		return 1
 	fi
 
-	load_profile
-	case "$_seg" in
-		low)  I_LOW=$_val  ;;
-		mid)  I_MID=$_val  ;;
-		peak) I_PEAK=$_val ;;
-		mid2) I_MID2=$_val ;;
-		low2) I_LOW2=$_val ;;
-	esac
-
 	save_profile || { echo "ERR: Failed to save profile"; return 1; }
+	_sync_cache_after_set
 
 	echo "OK $_seg=$_val"
 	return 0
@@ -6347,7 +6292,7 @@ case "$1" in
 		echo "     Write !=0 = force DCHG_FCC override (bypasses USER_FCC_EVENT thermal/FBON);"
 		echo "     Write 0   = release override, hand back to vivo stock scheduler."
 		echo "  2. DT ladder : ${VALID_CURRENTS} mA (caps align cleanly to these steps)"
-		echo "  3. Safety    : Kernel callbacks & adapter PDO still cap at hardware max (15600mA)."
+		echo "  3. Safety    : DT max 15600mA; module ceiling 20000mA (~90W), bounded by kernel & adapter PDO."
 		;;
 	factory)
 
@@ -6589,29 +6534,7 @@ case "$1" in
 		#     视觉上就是「点完立刻稳定」。
 		#     只改 calOc / calMax / calDt / calAbsHard / calOcMax 五个字段，
 		#     其余字段原样保留，不破坏 JSON 结构。
-		_upd_cache() {
-			[ -f "$CACHE_FILE" ] || return 0
-			local _dtt _tmpc
-			_dtt=$(cal_dt_max 2>/dev/null)
-			case "$_dtt" in ''|*[!0-9]*) _dtt="";; esac
-			_tmpc="${CACHE_FILE}.setoc.$$"
-			# 用 sed 逐字段替换，避免整个 JSON 重新生成（会丢字段/改顺序）
-			sed -e "s/\"calOc\":[0-9]*/\"calOc\":$CAL_OC/" \
-			    -e "s/\"calMax\":[0-9]*/\"calMax\":$_newcap/" \
-			    -e "s/\"calOcMax\":[0-9]*/\"calOcMax\":$CAL_OC_MAX/" \
-			    "$CACHE_FILE" > "$_tmpc" 2>/dev/null
-			# calDt 允许为 null，单独处理
-			if [ -n "$_dtt" ]; then
-				sed -i "s/\"calDt\":[^,]*/\"calDt\":$_dtt/" "$_tmpc" 2>/dev/null
-			fi
-			# 文件非空才替换，避免 sed 失败把缓存清空
-			if [ -s "$_tmpc" ]; then
-				mv -f "$_tmpc" "$CACHE_FILE" 2>/dev/null || rm -f "$_tmpc" 2>/dev/null
-			else
-				rm -f "$_tmpc" 2>/dev/null
-			fi
-		}
-		_upd_cache
+		_sync_cache_after_set
 
 		echo "OK cal_oc=$CAL_OC cap=$_newcap dt=$(cal_dt_max 2>/dev/null)"
 		;;

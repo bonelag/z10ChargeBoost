@@ -861,6 +861,73 @@ code{
   overflow-wrap:anywhere;
   word-break:break-word;
 }
+/* Quick watt presets (60W / 70W / 80W / 90W) */
+.preset-block{
+  padding:10px 0 8px;
+  border-bottom:1px solid var(--line);
+}
+.preset-hdr{
+  display:flex;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:8px;
+  margin-bottom:8px;
+  font-size:12px;
+  color:var(--t2);
+  font-weight:600;
+}
+.preset-sub{
+  font-size:11px;
+  color:var(--t3);
+  font-weight:500;
+  font-variant-numeric:tabular-nums;
+}
+.preset-grid{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:6px;
+}
+.preset-btn{
+  appearance:none;-webkit-appearance:none;
+  font-family:inherit;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:2px;
+  padding:8px 4px;
+  border-radius:var(--r-sm);
+  border:1px solid var(--line);
+  background:var(--card-2);
+  color:var(--t1);
+  cursor:pointer;
+  min-width:0;
+  transition:background .18s var(--ease),color .18s var(--ease),
+             border-color .18s var(--ease),transform .12s var(--ease);
+}
+.preset-btn b{
+  font-size:13.5px;
+  font-weight:750;
+  line-height:1.2;
+  font-variant-numeric:tabular-nums;
+}
+.preset-btn small{
+  font-size:10px;
+  font-weight:550;
+  color:var(--t3);
+  line-height:1.2;
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+}
+.preset-btn:active{transform:scale(.96)}
+.preset-btn.on{
+  color:#fff;
+  background:var(--accent-grad);
+  border-color:transparent;
+  box-shadow:0 3px 12px -4px var(--nav-accent-glow);
+}
+.preset-btn.on small{color:rgba(255,255,255,.88)}
+.preset-btn:disabled{opacity:.45;pointer-events:none}
 /* ============================================================
    ★ v3537：电量分段电流表
    ------------------------------------------------------------
@@ -1744,11 +1811,11 @@ code{
     <div class="devinfo-grid">
       <div class="devinfo-cell">
         <div class="devinfo-k" data-i18n="peakTheory">Đỉnh lý thuyết</div>
-        <div class="devinfo-v">70<small>W</small></div>
+        <div class="devinfo-v"><span id="dvPeakW">90</span><small>W</small></div>
       </div>
       <div class="devinfo-cell">
         <div class="devinfo-k" data-i18n="curLimit">Giới hạn dòng</div>
-        <div class="devinfo-v"><span id="dvCap">15600</span><small>mA</small></div>
+        <div class="devinfo-v"><span id="dvCap">20000</span><small>mA</small></div>
       </div>
       <div class="devinfo-cell">
         <div class="devinfo-k" data-i18n="injectChan">Kênh điều khiển</div>
@@ -1822,7 +1889,7 @@ code{
     <div style="font-size:11px;color:var(--t3);line-height:1.6;padding-top:8px;border-top:1px solid var(--line)" data-i18n-html="noteFormulaHtml">
       Giá trị ghi = <b>Tổng giới hạn × Giảm theo nhiệt</b> (97/91/81/72/63%).<br>
       Chiếm quyền trực tiếp <b>DCHG_FCC</b> qua <code>vfcs_class/fchg_fcc_ma</code>, bỏ qua hãm nhiệt/sáng màn hình mặc định;
-      công suất thực tế vẫn phụ thuộc giao thức sạc (FlashCharge 15.6A / PPS 10A / UFCS 8A) và PDO củ sạc.
+      công suất thực tế vẫn phụ thuộc giao thức sạc (FlashCharge tối đa 20A / DT 15.6A / PPS 10A / UFCS 8A) và PDO củ sạc.
     </div>
   </div>
 
@@ -1908,13 +1975,24 @@ code{
       <div class="votlabel"><span data-i18n="totalLimitLbl">Tổng giới hạn dòng</span><span class="votunit">mA</span></div>
       <input type="text" id="votIbat" inputmode="numeric" pattern="[0-9]*"
              autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
-             maxlength="5" min="1000" max="15600" step="100">
+             maxlength="5" min="1000" max="20000" step="100">
+    </div>
+    <div class="preset-block" id="presetBlock">
+      <div class="preset-hdr">
+        <span data-i18n="presetTitle">Chọn nhanh công suất</span>
+        <span class="preset-sub" data-i18n="presetSub">Quy đổi 4.50V</span>
+      </div>
+      <div class="preset-grid" id="powerPresets">
+        <button type="button" class="preset-btn" data-w="60" data-ma="13300"><b>60W</b><small>13300 mA</small></button>
+        <button type="button" class="preset-btn" data-w="70" data-ma="15600"><b>70W</b><small>15600 mA</small></button>
+        <button type="button" class="preset-btn" data-w="80" data-ma="17800"><b>80W</b><small>17800 mA</small></button>
+        <button type="button" class="preset-btn" data-w="90" data-ma="20000"><b>90W</b><small>20000 mA</small></button>
+      </div>
     </div>
     <div class="votnote" data-i18n-html="votNoteHtml">
       Giá trị ghi = <b>Giới hạn × Giảm theo nhiệt</b>, không phải dòng cố định.<br>
-      Mặc định <b id="votIbatDef">15600</b> mA = <b>Chuẩn DT gốc máy</b> (vivo,fchg-curr-max-ma = 15600).<br>
-      <b>15600 × 4.50V ≈ 70.2W là ngưỡng trần lý thuyết phía pin</b>;
-       công suất thực tế phụ thuộc giao thức và dòng PDO của củ sạc.
+      Chuẩn DT gốc <b id="votIbatDef">15600</b> mA (≈70W); <b>giới hạn tối đa đã mở lên 20000 mA (≈90W)</b>.<br>
+      Công suất thực tế phụ thuộc giao thức và dòng PDO tối đa của củ sạc.
     </div>
 
     <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--card-3)">
@@ -1989,7 +2067,7 @@ code{
       <div class="votlabel"><span data-i18n="staticCapSec">Giới hạn tĩnh</span><span class="votunit">mA</span></div>
       <input type="text" id="safeCap" inputmode="numeric" pattern="[0-9]*"
              autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
-             maxlength="5" min="0" max="15600" step="100">
+             maxlength="5" min="0" max="20000" step="100">
     </div>
     <div class="votnote" data-i18n-html="staticCapNoteHtml">
       Nhập <b>0</b> = không giới hạn thêm (khuyên dùng; điều tiết bởi Tổng giới hạn × Giảm theo nhiệt).
@@ -2378,7 +2456,7 @@ var I18N = {
     reqLimitBadge: 'Mức yêu cầu',
     afterThermLbl: 'Sau giảm theo nhiệt',
     battPeakPrefix: 'Đỉnh pin ≈ ',
-    noteFormulaHtml: 'Giá trị ghi = <b>Tổng giới hạn × Giảm theo nhiệt</b> (97/91/81/72/63%).<br>Chiếm quyền trực tiếp <b>DCHG_FCC</b> qua <code>vfcs_class/fchg_fcc_ma</code>, bỏ qua hãm nhiệt/sáng màn hình mặc định; công suất thực tế vẫn phụ thuộc giao thức sạc (FlashCharge 15.6A / PPS 10A / UFCS 8A) và PDO củ sạc.',
+    noteFormulaHtml: 'Giá trị ghi = <b>Tổng giới hạn × Giảm theo nhiệt</b> (97/91/81/72/63%).<br>Chiếm quyền trực tiếp <b>DCHG_FCC</b> qua <code>vfcs_class/fchg_fcc_ma</code>, bỏ qua hãm nhiệt/sáng màn hình mặc định; công suất thực tế vẫn phụ thuộc giao thức sạc (FlashCharge tối đa 20A / DT 15.6A / PPS 10A / UFCS 8A) và PDO củ sạc.',
     tempPauseSec: 'Tạm ngưng',
     tempPauseDesc: 'Gỡ toàn bộ can thiệp nhưng vẫn <b>giữ nguyên cấu hình</b> qua lần khởi động lại. Phù hợp khi cắm sạc chậm / trên xe.',
     btnPause: 'Tạm ngưng sạc nhanh',
@@ -2401,7 +2479,10 @@ var I18N = {
     prof3Sub: 'Tắt',
     gearHintDefault: 'Có hiệu lực sau ~2 giây. "Nguyên bản" trả quyền lại hệ thống; chọn cấu hình tăng tốc để bật lại.<br>Muốn tạm ngưng nhanh, dùng nút Tạm ngưng ở Trang chủ.',
     currSettingsSec: 'Thiết lập dòng',
-    votNoteHtml: 'Giá trị ghi = <b>Giới hạn × Giảm theo nhiệt</b>, không phải dòng cố định.<br>Mặc định <b id="votIbatDef">15600</b> mA = <b>Chuẩn DT gốc máy</b> (vivo,fchg-curr-max-ma = 15600).<br><b>15600 × 4.50V ≈ 70.2W là ngưỡng trần lý thuyết phía pin</b>; công suất thực tế phụ thuộc giao thức và dòng PDO của củ sạc.',
+    votNoteHtml: 'Giá trị ghi = <b>Giới hạn × Giảm theo nhiệt</b>, không phải dòng cố định.<br>Chuẩn DT gốc <b id="votIbatDef">15600</b> mA (≈70W); <b>giới hạn tối đa đã mở lên 20000 mA (≈90W)</b>.<br>Công suất thực tế phụ thuộc giao thức và dòng PDO tối đa của củ sạc.',
+    presetTitle: 'Chọn nhanh công suất',
+    presetSub: 'Quy đổi 4.50V',
+    presetApplied: 'Đã đặt mức {w}W ({ma} mA)',
     hwDirectTitle: 'Điều khiển phần cứng trực tiếp',
     hwDirectSub: 'Chiếm quyền DCHG_FCC trực tiếp qua vfcs_class (VFCS_CLASS_EVENT)',
     btnSave: 'Lưu',
@@ -2493,7 +2574,7 @@ var I18N = {
     ocMaxTxt: 'Tối đa {v}',
     dtSpecTxt: 'Chuẩn DT {v}',
     votMinErr: 'Tối thiểu 1000 (tránh ngắt sạc)',
-    votMaxErr: 'Tối đa {cap} (giới hạn dòng DT máy)',
+    votMaxErr: 'Tối đa {cap} mA (giới hạn tối đa module)',
     thermMax1200: 'Tối đa 1200 (=120.0°C)',
     outOfRange: 'Giá trị ngoài ngưỡng',
     saving: 'Đang lưu...',
@@ -2659,7 +2740,7 @@ var I18N = {
     reqLimitBadge: 'Request Limit',
     afterThermLbl: 'After Thermal Derate',
     battPeakPrefix: 'Batt peak ≈ ',
-    noteFormulaHtml: 'Injected = <b>Limit × Thermal Derate</b> (97/91/81/72/63%).<br>Directly overrides <b>DCHG_FCC</b> via <code>vfcs_class/fchg_fcc_ma</code>, bypassing stock thermal/screen-on limits; actual output remains bounded by charger protocol (FlashCharge 15.6A / PPS 10A / UFCS 8A) and adapter PDO max.',
+    noteFormulaHtml: 'Injected = <b>Limit × Thermal Derate</b> (97/91/81/72/63%).<br>Directly overrides <b>DCHG_FCC</b> via <code>vfcs_class/fchg_fcc_ma</code>, bypassing stock thermal/screen-on limits; actual output remains bounded by charger protocol (FlashCharge up to 20A / DT 15.6A / PPS 10A / UFCS 8A) and adapter PDO max.',
     tempPauseSec: 'Temporary Pause',
     tempPauseDesc: 'Clears all overrides while <b>keeping config</b> across reboots. Ideal for slow or car chargers.',
     btnPause: 'Pause Boost',
@@ -2682,7 +2763,10 @@ var I18N = {
     prof3Sub: 'Off',
     gearHintDefault: 'Takes effect ~2s after switching. "Stock" hands control back; select a boost profile to re-enable.<br>For temporary pause, use Pause Boost on Home.',
     currSettingsSec: 'Current Settings',
-    votNoteHtml: 'Injected = <b>Limit × Thermal Derate</b>, not a constant current.<br>Default <b id="votIbatDef">15600</b> mA = <b>Device DT Calibration</b> (vivo,fchg-curr-max-ma = 15600).<br><b>15600 × 4.50V ≈ 70.2W is theoretical battery ceiling</b>; actual power depends on adapter protocol & PDO max current.',
+    votNoteHtml: 'Injected = <b>Limit × Thermal Derate</b>, not a constant current.<br>Stock DT spec <b id="votIbatDef">15600</b> mA (≈70W); <b>max ceiling unlocked to 20000 mA (≈90W)</b>.<br>Actual power depends on charger protocol and adapter PDO max current.',
+    presetTitle: 'Quick Power Presets',
+    presetSub: 'at 4.50V ref',
+    presetApplied: 'Applied {w}W ({ma} mA)',
     hwDirectTitle: 'Hardware Direct Control',
     hwDirectSub: 'Takes over DCHG_FCC directly via vfcs_class (VFCS_CLASS_EVENT)',
     btnSave: 'Save',
@@ -2774,7 +2858,7 @@ var I18N = {
     ocMaxTxt: 'Max {v}',
     dtSpecTxt: 'DT spec {v}',
     votMinErr: 'Min 1000 (avoids stalling charge)',
-    votMaxErr: 'Max {cap} (device DT current limit)',
+    votMaxErr: 'Max {cap} mA (module max limit)',
     thermMax1200: 'Max 1200 (=120.0°C)',
     outOfRange: 'Value out of range',
     saving: 'Saving...',
@@ -3459,7 +3543,7 @@ function buildTable(d){
   // 【兼容兜底】如果后端是旧版本（没有 calMax / calDanger 字段），
   // 用合理默认值顶上，避免输入框失去上限约束。
   // 这种"前端比后端新"的情况在刷了 WebUI 但没重装模块时会出现。
-  if (d.calMax === null || d.calMax === undefined) d.calMax = 15600;
+  if (d.calMax === null || d.calMax === undefined) d.calMax = 20000;
   if (d.calDanger === null || d.calDanger === undefined) d.calDanger = 3000;
 
   for (var i = 0; i < SEG_KEYS.length; i++){
@@ -3639,7 +3723,7 @@ function onInput(ev){
   if (isNaN(n)){ this.className = 'danger'; setBadge(key, tr('badInvalid')); return; }
 
   var cap = parseInt(d.calMax, 10);
-  if (isNaN(cap) || cap <= 0) cap = 15600;    // Fallback to device DT max if missing
+  if (isNaN(cap) || cap <= 0) cap = 20000;    // Fallback to unlocked 90W max if missing
   var danger = parseInt(d.calDanger, 10);
   if (isNaN(danger)) danger = 0;
   var validList = (typeof d.valid === 'string') ? d.valid.split(/\s+/) : [];
@@ -3675,7 +3759,7 @@ function onInputBlur(ev){
   if (raw !== this.value) this.value = raw;
   var n = parseInt(raw, 10);
   var cap = parseInt(d.calMax, 10);
-  if (isNaN(cap) || cap <= 0) cap = 15600;
+  if (isNaN(cap) || cap <= 0) cap = 20000;
 
   if (raw === '' || isNaN(n) || n < 0 || n > cap){
     // Invalid -> revert to active value & notify
@@ -3853,6 +3937,31 @@ function renderVoter(d){
       el.value = String((v[jk] !== undefined && v[jk] !== null) ? v[jk] : VOT_DEFAULTS[k]);
     }
   }
+  var shownIbat = (STATE.votDirty && STATE.votDirty.votIbat !== undefined)
+    ? STATE.votDirty.votIbat
+    : ((v.ibat !== undefined && v.ibat !== null) ? v.ibat : VOT_DEFAULTS.votIbat);
+  syncPresetHighlight(shownIbat);
+}
+
+function syncPresetHighlight(val){
+  var box = $('powerPresets');
+  if (!box) return;
+  var n = Number(val);
+  var btns = box.querySelectorAll('.preset-btn');
+  for (var i = 0; i < btns.length; i++){
+    var ma = Number(btns[i].getAttribute('data-ma'));
+    setElClass(btns[i], 'preset-btn' + (n > 0 && ma === n ? ' on' : ''));
+  }
+}
+
+function setPresetsDisabled(dis){
+  var box = $('powerPresets');
+  if (!box) return;
+  box.className = 'preset-grid' + (dis ? ' vot-disabled' : '');
+  var btns = box.querySelectorAll('.preset-btn');
+  for (var i = 0; i < btns.length; i++){
+    btns[i].disabled = !!dis;
+  }
 }
 
 function setVoterDisabled(dis){
@@ -3869,6 +3978,7 @@ function setVoterDisabled(dis){
   }
   var mo = $('votModeRow');
   if (mo) mo.className = 'pillrow' + (dis ? ' vot-disabled' : '');
+  setPresetsDisabled(dis);
   // ★ v3526：btnVotReset 已从 UI 移除，判空后再写。
   var bs = $('btnVotSave');
   if (bs) bs.disabled = dis ? true : !(STATE.votDirty || STATE.votModeDirty !== null);
@@ -3948,23 +4058,23 @@ function bindLogEnRow(){
 //  只有在 DT 完全拿不到时才退回后端 calMax。
 // ============================================================
 function calcEffCap(d){
-  var oc = (d && d.calOc !== null && d.calOc !== undefined) ? Number(d.calOc) : 0;
-  var ocMax = (d && d.calOcMax !== null && d.calOcMax !== undefined) ? Number(d.calOcMax) : 15600;
+  var oc = (d && d.calOc !== null && d.calOc !== undefined) ? Number(d.calOc) : 1;
+  var ocMax = (d && d.calOcMax !== null && d.calOcMax !== undefined) ? Number(d.calOcMax) : 20000;
   var dt = (d && d.calDt !== null && d.calDt !== undefined) ? Number(d.calDt) : 0;
 
   var cur;
   if (dt > 0){
     cur = oc ? Math.max(dt, ocMax) : dt;
   } else {
-    cur = (d && d.calMax !== null && d.calMax !== undefined) ? Number(d.calMax) : 15600;
+    cur = (d && d.calMax !== null && d.calMax !== undefined) ? Number(d.calMax) : 20000;
   }
-  if (!(cur > 0)) cur = 15600;
+  if (!(cur > 0)) cur = 20000;
   return cur;
 }
 
 function renderOc(d){
-  var oc = (d && d.calOc !== null && d.calOc !== undefined) ? Number(d.calOc) : 0;
-  var ocMax = (d && d.calOcMax !== null && d.calOcMax !== undefined) ? Number(d.calOcMax) : 15600;
+  var oc = (d && d.calOc !== null && d.calOc !== undefined) ? Number(d.calOc) : 1;
+  var ocMax = (d && d.calOcMax !== null && d.calOcMax !== undefined) ? Number(d.calOcMax) : 20000;
   var dt = (d && d.calDt !== null && d.calDt !== undefined) ? Number(d.calDt) : 0;
 
   // ★ v3516：上限口径统一走 calcEffCap（规则只写一处，杜绝三处漂移）
@@ -4016,9 +4126,12 @@ function renderOc(d){
   var vfV = (d && d.vfloat && Number(d.vfloat) >= 2500 && Number(d.vfloat) <= 6000)
     ? (Number(d.vfloat) / 1000) : 4.50;
   setText('capWin', (effI * vfV / 1000).toFixed(0));
-  // 机型卡「电流上限」格：显式展示硬件上限（不是注入值）
-  if (dt > 0) setText('dvCap', String(dt));
-  else if (cur > 0) setText('dvCap', String(cur));
+  // 机型卡「电流上限」与「理论峰值」：展示当前开放的模块上限 (mA & W @ 4.50V)
+  var capShow = (cur > 0) ? cur : dt;
+  if (capShow > 0){
+    setText('dvCap', String(capShow));
+    setText('dvPeakW', String(Math.round(capShow * 4.50 / 1000)));
+  }
 
   // ★ v3559：机型卡「注入通道」改成【从后端读】，不再写死 USER_IBAT。
   //   原来硬编码 USER_IBAT，但 v3545 起注入通道已经改成 DCHG_FCC，
@@ -4037,9 +4150,9 @@ function renderOc(d){
   var vi = $('votIbat');
   if (vi && cur > 0){
     vi.setAttribute('max', String(cur));
-    vi.setAttribute('placeholder', '15600');
+    vi.setAttribute('placeholder', String(cur));
   }
-  setText('votIbatDef', '15600');
+  setText('votIbatDef', dt > 0 ? String(dt) : '15600');
 
   // 静态封顶输入框的 max
   var sc = $('safeCap');
@@ -4049,7 +4162,7 @@ function renderOc(d){
 function votRange(key){
   if (key === 'votIbat'){
     var cap = calcEffCap(STATE.data);
-    if (!(cap > 0)) cap = 15600;
+    if (!(cap > 0)) cap = 20000;
     if (cap > 20000) cap = 20000;
     return {
       lo: 1000, hi: cap,
@@ -4071,16 +4184,18 @@ function onVotInput(ev){
     this.value = cleaned;
     try{ this.setSelectionRange(cleaned.length, cleaned.length); }catch(e){}
   }
-  if (cleaned === ''){ this.className = ''; return; }
+  if (cleaned === ''){ this.className = ''; if (key === 'votIbat') syncPresetHighlight(null); return; }
   var n = parseInt(cleaned, 10);
-  if (isNaN(n)){ this.className = 'danger'; return; }
+  if (isNaN(n)){ this.className = 'danger'; if (key === 'votIbat') syncPresetHighlight(null); return; }
 
   var r = votRange(key);
   if (n < r.lo || n > r.hi){
     this.className = 'danger';     // 只标红，不弹窗、不写 dirty
+    if (key === 'votIbat') syncPresetHighlight(null);
     return;
   }
   this.className = '';
+  if (key === 'votIbat') syncPresetHighlight(n);
   STATE.votDirty = STATE.votDirty || {};
   STATE.votDirty[key] = n;
   $('btnVotSave').disabled = false;
@@ -4105,10 +4220,44 @@ function onVotBlur(ev){
   this.className = '';
 }
 
+function pushSyncSegJobs(jobs, d, newMa){
+  if (!d || !d.cal) return false;
+  var oldIbat = (d.voter && d.voter.ibat != null) ? Number(d.voter.ibat) : 0;
+  var firstVal = Number(d.cal[SEG_KEYS[0]]);
+  var segUniform = true;
+  for (var i = 1; i < SEG_KEYS.length; i++){
+    if (Number(d.cal[SEG_KEYS[i]]) !== firstVal){ segUniform = false; break; }
+  }
+  var touched = false;
+  for (var j = 0; j < SEG_KEYS.length; j++){
+    var sk = SEG_KEYS[j];
+    var sv = Number(d.cal[sk]);
+    if (segUniform || (oldIbat > 0 && sv === oldIbat)){
+      if (sv !== newMa){
+        jobs.push([sk, newMa, sk]);
+        touched = true;
+      }
+    }
+  }
+  return touched;
+}
+
 function doSaveVoter(){
   var d = STATE.data;
   if (!d || !d.voter) return;
   var jobs = [];
+  var syncedSegs = false;
+  var dt = (d.calDt !== null && d.calDt !== undefined) ? Number(d.calDt) : 0;
+  var ocMax = (d.calOcMax !== null && d.calOcMax !== undefined) ? Number(d.calOcMax) : 20000;
+  var needOc = false;
+
+  // Auto-enable CAL_OC if manual ibat exceeds device DT spec
+  if (STATE.votDirty && STATE.votDirty.votIbat !== undefined){
+    if (dt > 0 && Number(STATE.votDirty.votIbat) > dt && Number(d.calOc) !== 1){
+      jobs.push(['cal_oc', 1, 'calOc']);
+      needOc = true;
+    }
+  }
 
   // Mode
   if (STATE.votModeDirty !== null)
@@ -4117,17 +4266,91 @@ function doSaveVoter(){
   if (STATE.votDirty){
     for (var i = 0; i < VOT_KEYS.length; i++){
       var k = VOT_KEYS[i];
-      if (STATE.votDirty[k] !== undefined)
+      if (STATE.votDirty[k] !== undefined){
         jobs.push([VOT_SEG[k], STATE.votDirty[k], k]);
+        if (k === 'votIbat'){
+          syncedSegs = pushSyncSegJobs(jobs, d, Number(STATE.votDirty[k]));
+        }
+      }
     }
   }
   if (!jobs.length) return;
 
-  runJobs(jobs, $('btnVotSave'), tr('btnSave'), function(){
+  runJobs(jobs, $('btnVotSave'), tr('btnSave'), function(ok){
+    if (!ok) return;
+    if (needOc){
+      d.calOc = 1;
+      d.calMax = Math.max(dt, ocMax);
+    }
+    if (STATE.votDirty && STATE.votDirty.votIbat !== undefined && d.voter){
+      d.voter.ibat = Number(STATE.votDirty.votIbat);
+    }
+    if (STATE.votModeDirty !== null && d.voter){
+      d.voter.mode = STATE.votModeDirty;
+    }
     toast(tr('savedDirect', {n: jobs.length}), 'ok');
     STATE.votDirty = null;
     STATE.votModeDirty = null;
+    if (syncedSegs){
+      STATE.dirty = null;
+      STATE.editing = false;
+      STATE.lastCal = null;
+    }
     $('btnVotSave').disabled = true;
+    renderOc(d);
+    renderVoter(d);
+    afterSave();
+  });
+}
+
+function applyPowerPreset(w, ma){
+  var d = STATE.data;
+  if (!d || !votUsable()) return;
+  var dt = (d.calDt !== null && d.calDt !== undefined) ? Number(d.calDt) : 0;
+  var ocMax = (d.calOcMax !== null && d.calOcMax !== undefined) ? Number(d.calOcMax) : 20000;
+  var hardMax = (d.calAbsHard !== null && d.calAbsHard !== undefined) ? Number(d.calAbsHard) : 20000;
+  var maxAllowed = Math.max(dt, ocMax, hardMax);
+  if (!(maxAllowed > 0) || maxAllowed > 20000) maxAllowed = 20000;
+  var target = Math.min(ma, maxAllowed);
+  var needOc = (dt > 0 && target > dt && Number(d.calOc) !== 1);
+
+  var vi = $('votIbat');
+  if (vi){ vi.value = String(target); vi.className = ''; }
+  syncPresetHighlight(target);
+
+  var jobs = [];
+  if (needOc) jobs.push(['cal_oc', 1, 'calOc']);
+  jobs.push(['vote_ibat', target, 'votIbat']);
+  // Always sync all 5 SOC segments so no lower segment shadows the chosen preset
+  for (var j = 0; j < SEG_KEYS.length; j++){
+    jobs.push([SEG_KEYS[j], target, SEG_KEYS[j]]);
+  }
+
+  setPresetsDisabled(true);
+  runJobs(jobs, null, '', function(ok){
+    setPresetsDisabled(false);
+    if (!ok){
+      renderVoter(STATE.data);
+      return;
+    }
+    STATE.votDirty = null;
+    if (needOc){
+      d.calOc = 1;
+      d.calMax = Math.max(dt, ocMax);
+    }
+    if (d.voter) d.voter.ibat = target;
+    if (!d.cal) d.cal = {};
+    for (var k = 0; k < SEG_KEYS.length; k++){
+      d.cal[SEG_KEYS[k]] = target;
+    }
+    STATE.dirty = null;
+    STATE.editing = false;
+    STATE.lastCal = null;
+    var bs = $('btnVotSave');
+    if (bs) bs.disabled = (STATE.votModeDirty === null);
+    renderOc(d);
+    renderVoter(d);
+    toast(tr('presetApplied', {w: w, ma: target}), 'ok');
     afterSave();
   });
 }
@@ -4162,14 +4385,15 @@ function runJobs(jobs, btn, label, onDone){
   for (var i = 0; i < jobs.length; i++){
     parts.push(jobs[i][0] + ' ' + jobs[i][1]);
   }
-  var cmd = "sh " + BIN + " setcal " + parts.join(' ');
+  var cmd = 'sh "' + BIN + '" setcal ' + parts.join(' ');
 
-  exec(cmd).then(function(r){
+  exec(cmd, 15000).then(function(r){
     var out = (r.stdout || '').trim();
     var ok = (r.code === 0) && (out.indexOf('OK') === 0);
     if (btn){ btn.textContent = label; btn.disabled = false; }
     if (!ok){
-      toast((out || '').replace(/^ERR:\s*/, '') || tr('writeFailed'), 'hot');
+      var errMsg = (out || '').replace(/^ERR:\s*/, '') || (r.stderr || '').trim() || tr('writeFailed');
+      toast(errMsg, 'hot');
       if (onDone) onDone(false);
       return;
     }
@@ -4445,7 +4669,7 @@ function onSafeInput(ev){
   //   querySelector('input[data-seg]') 永远取不到元素，会退到写死的 15600。
   //   改为直接读后端上限（本机 DT 14100 / 超频档 15600）。
   var _capHiS = calcEffCap(STATE.data);
-  if (!(_capHiS > 0)) _capHiS = 15600;
+  if (!(_capHiS > 0)) _capHiS = 20000;
   if (n < 0 || n > _capHiS){
     this.className = 'danger';
     return;
@@ -4463,7 +4687,7 @@ function onSafeBlur(ev){
   if (cleaned === ''){ this.className = ''; return; }
   var n = parseInt(cleaned, 10);
   var _capHiS = calcEffCap(STATE.data);
-  if (!(_capHiS > 0)) _capHiS = 15600;
+  if (!(_capHiS > 0)) _capHiS = 20000;
   if (isNaN(n) || n < 0 || n > _capHiS){
     this.className = 'danger';
     noticeOnce(tr('safeRangeErr', {cap: _capHiS}));
@@ -5681,6 +5905,15 @@ function bind(){
     el.addEventListener('blur', onVotBlur);
   }
   $('btnVotSave').addEventListener('click', doSaveVoter);
+
+  var pBtns = document.querySelectorAll('#powerPresets .preset-btn');
+  for (i = 0; i < pBtns.length; i++){
+    pBtns[i].addEventListener('click', function(){
+      var w = parseInt(this.getAttribute('data-w'), 10);
+      var ma = parseInt(this.getAttribute('data-ma'), 10);
+      if (w > 0 && ma > 0) applyPowerPreset(w, ma);
+    });
+  }
 
   var teBtns = document.querySelectorAll('#thermEnRow .pill');
   for (i = 0; i < teBtns.length; i++){
