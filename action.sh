@@ -1,7 +1,9 @@
 
 MODDIR="${0%/*}"
-BOOST="$MODDIR/system/bin/vfcs_boost"
-# 模块可能装在非标准路径，回退到模块目录
+umask 022
+BOOST="$MODDIR/bin/vfcs_boost"
+[ -x "$BOOST" ] || BOOST="/data/adb/modules/v2507a_charge_boost/bin/vfcs_boost"
+[ -x "$BOOST" ] || BOOST="$MODDIR/system/bin/vfcs_boost"
 [ -x "$BOOST" ] || BOOST="/data/adb/modules/v2507a_charge_boost/system/bin/vfcs_boost"
 
 NODE="/sys/class/vfcs_class/fchg_fcc_ma"

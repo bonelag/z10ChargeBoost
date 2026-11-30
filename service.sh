@@ -23,7 +23,12 @@
 # ============================================================
 
 MODDIR=${0%/*}
-BOOST="$MODDIR/system/bin/vfcs_boost"
+umask 022
+# Clean up legacy system/ dir if left over from an in-place upgrade
+[ -d "$MODDIR/system" ] && rm -rf "$MODDIR/system" 2>/dev/null
+BOOST="$MODDIR/bin/vfcs_boost"
+[ -x "$BOOST" ] || BOOST="$MODDIR/system/bin/vfcs_boost"
+SVC_SIG="$BOOST|v3579"
 PROFILE_FILE="/data/adb/v2507a_charge_boost.profile"
 LOG_FILE=/data/adb/v2507a_charge_boost.log
 PIDFILE=/data/adb/v2507a_charge_boost.pid
@@ -82,24 +87,34 @@ mkdir -p "$LOCKDIR" 2>/dev/null
 take_svc_lock() {
 	if mkdir "$SVC_LOCK" 2>/dev/null; then
 		echo $$ > "$SVC_LOCK/pid"
+		echo "$SVC_SIG" > "$SVC_LOCK/sig"
 		return 0
 	fi
 
-	local holder
+	local holder old_sig
 	holder=""
 	read -r holder < "$SVC_LOCK/pid" 2>/dev/null
 	case "$holder" in
 		''|*[!0-9]*) holder="" ;;
 	esac
+	read -r old_sig < "$SVC_LOCK/sig" 2>/dev/null
 
 	if [ -n "$holder" ] && [ "$holder" != "$$" ] && kill -0 "$holder" 2>/dev/null; then
-		return 1    # Lock holder alive -> skip duplicate launch
+		# If an older watchdog instance holds the lock across an in-place/soft-reboot
+		# upgrade, hand off cleanly instead of keeping the stale path in memory.
+		if [ "$old_sig" = "$SVC_SIG" ]; then
+			return 1    # Same watchdog alive -> skip duplicate launch
+		fi
+		kill "$holder" 2>/dev/null
+		sleep 1
+		kill -0 "$holder" 2>/dev/null && kill -9 "$holder" 2>/dev/null
 	fi
 
-	# 持有者已死（开机残留）-> 接管
+	# Dead holder or upgraded watchdog -> take over lock cleanly
 	rm -rf "$SVC_LOCK" 2>/dev/null
 	if mkdir "$SVC_LOCK" 2>/dev/null; then
 		echo $$ > "$SVC_LOCK/pid"
+		echo "$SVC_SIG" > "$SVC_LOCK/sig"
 		return 0
 	fi
 	return 1

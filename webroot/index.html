@@ -2271,10 +2271,24 @@ function exec(cmd, timeoutMs){
 
 // 模块内主程序路径（两种可能的安装位置）
 var BIN_CANDIDATES = [
+  '/data/adb/modules/v2507a_charge_boost/bin/vfcs_boost',
+  '/data/adb/modules_update/v2507a_charge_boost/bin/vfcs_boost',
   '/data/adb/modules/v2507a_charge_boost/system/bin/vfcs_boost',
   '/data/adb/modules_update/v2507a_charge_boost/system/bin/vfcs_boost'
 ];
 var BIN = BIN_CANDIDATES[0];
+var BIN_RESOLVED = false;
+function resolveBin(){
+  if (BIN_RESOLVED || BRIDGE !== 'ksu') return Promise.resolve(BIN);
+  var probe = 'for p in ' + BIN_CANDIDATES.map(function(p){ return '"' + p + '"'; }).join(' ') +
+    '; do [ -f "$p" ] && { echo "$p"; break; }; done';
+  return exec(probe, 4000).then(function(r){
+    var p = (r && r.stdout || '').trim().split(/\r?\n/)[0];
+    if (p) BIN = p;
+    BIN_RESOLVED = true;
+    return BIN;
+  }, function(){ return BIN; });
+}
 
 // 守护进程的每个常驻循环（主干预/协商等待/待机监听）都会把完整 JSON
 // 原子写入该文件；WebUI 打开与轮询时只需 cat 这一个文件 —— 一次极轻
@@ -4778,7 +4792,7 @@ function doRestore(){
     function(){
       var btn = $('btnRestore');
       btn.disabled = true; btn.textContent = tr('restoring');
-      exec("sh " + BIN + " restore", 30000).then(function(r){
+      exec('sh "' + BIN + '" restore', 30000).then(function(r){
         var out = (r.stdout || '').trim();
         btn.disabled = false; btn.textContent = tr('btnRestore');
         var timedOut = (r.code !== 0) && /timeout/i.test(out + ' ' + (r.stderr || ''));
@@ -5018,6 +5032,9 @@ function doHealth(){
   }
 
   var CANDIDATES = [
+    BIN,
+    '/data/adb/modules/v2507a_charge_boost/bin/vfcs_boost',
+    '/data/adb/modules_update/v2507a_charge_boost/bin/vfcs_boost',
     '/data/adb/modules/v2507a_charge_boost/system/bin/vfcs_boost',
     '/data/adb/modules_update/v2507a_charge_boost/system/bin/vfcs_boost'
   ];
@@ -5981,7 +5998,7 @@ function boot(){
   // ★ 首屏零等待：本地若有上次的快照就立刻画出来（同步读、0 延迟），
   //   用户一打开就看到内容；紧接着的 tick() 会用真实数据覆盖它。
   paintBootSnap();
-  tick();
+  resolveBin().then(function(){ tick(); });
   //   （充电时 shell 启动变慢会自动放宽到 3~5 秒，防止界面卡顿）
   STATE.cost = 2000;
   restartPoll(STATE.cost);

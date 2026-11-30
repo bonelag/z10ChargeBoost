@@ -21,8 +21,11 @@ if [ ! -f "$MODDIR/module.prop" ]; then
 	done
 fi
 
-BOOST="$MODDIR/system/bin/vfcs_boost"
-[ -x "$BOOST" ] || BOOST="/system/bin/vfcs_boost"
+umask 022
+BOOST="$MODDIR/bin/vfcs_boost"
+[ -x "$BOOST" ] || BOOST="/data/adb/modules/v2507a_charge_boost/bin/vfcs_boost"
+[ -x "$BOOST" ] || BOOST="/data/adb/modules_update/v2507a_charge_boost/bin/vfcs_boost"
+[ -x "$BOOST" ] || BOOST="$MODDIR/system/bin/vfcs_boost"
 
 LOG=/data/adb/v2507a_charge_boost.log
 STAMP=$(date '+%Y%m%d_%H%M%S' 2>/dev/null)
@@ -130,7 +133,6 @@ fi
 	done
 	echo ""
 	V=/sys/kernel/debug/pmic-votable
-	[ -d "$V" ] || mount -t debugfs none /sys/kernel/debug 2>/dev/null
 	if [ -d "$V" ]; then
 		echo "Root dir: $V"
 		for d in "$V"/*; do

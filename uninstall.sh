@@ -36,7 +36,13 @@
 #   整条链被跳过，只能落到兜底链。现在补一条「按脚本自身位置推算」的退路。
 _UF_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)
 [ -n "$_UF_DIR" ] || _UF_DIR=${0%/*}
-if [ -n "$MODPATH" ] && [ -x "$MODPATH/system/bin/vfcs_boost" ]; then
+if [ -n "$MODPATH" ] && [ -x "$MODPATH/bin/vfcs_boost" ]; then
+	BOOST="$MODPATH/bin/vfcs_boost"
+elif [ -n "$_UF_DIR" ] && [ -x "$_UF_DIR/bin/vfcs_boost" ]; then
+	BOOST="$_UF_DIR/bin/vfcs_boost"
+elif [ -x "/data/adb/modules/v2507a_charge_boost/bin/vfcs_boost" ]; then
+	BOOST="/data/adb/modules/v2507a_charge_boost/bin/vfcs_boost"
+elif [ -n "$MODPATH" ] && [ -x "$MODPATH/system/bin/vfcs_boost" ]; then
 	BOOST="$MODPATH/system/bin/vfcs_boost"
 elif [ -n "$_UF_DIR" ] && [ -x "$_UF_DIR/system/bin/vfcs_boost" ]; then
 	BOOST="$_UF_DIR/system/bin/vfcs_boost"
@@ -941,6 +947,8 @@ rm -f /data/adb/v2507a_charge_boost.status.json.tmp
 rm -f /data/adb/v2507a_charge_boost.dtcache
 rm -f /data/adb/v2507a_charge_boost.dtcache.tmp
 # 进程残留
+rm -f /data/adb/v2507a_charge_boost.beat
+rm -f /data/adb/v2507a_charge_boost.mark
 rm -f /data/adb/v2507a_charge_boost.pid
 rm -rf /data/adb/v2507a_charge_boost.lock
 rm -f /data/adb/v2507a_charge_boost.baseline

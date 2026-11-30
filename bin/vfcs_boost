@@ -17,6 +17,7 @@
 #                getjson|setcal|cells|probe|restore}
 #
 NODE="/sys/class/vfcs_class/fchg_fcc_ma"
+umask 022
 LOG="/data/adb/v2507a_charge_boost.log"
 PIDFILE="/data/adb/v2507a_charge_boost.pid"
 PROFILE_FILE="/data/adb/v2507a_charge_boost.profile"
@@ -1222,10 +1223,7 @@ load_safe_table() {
 	#   保证两条判定路径口径一致（这是"三份拷贝漂移"的典型点）。
 	#   【注意】此处写死路径而不是 $VOT_ROOT：VOT_ROOT 的赋值在文件
 	#   更下方，而 load_safe_table 理论上可被提前调用，用字面量最稳。
-	if [ ! -d /sys/kernel/debug/pmic-votable ]; then
-		mount -t debugfs none /sys/kernel/debug 2>/dev/null
-	fi
-	if _vot_any_ready; then
+	if [ -d /sys/kernel/debug/pmic-votable ] && _vot_any_ready; then
 		DEV_CLASS="qcom"
 	else
 		DEV_CLASS="mtk"
@@ -2842,9 +2840,8 @@ votable_ready() {
 	[ "$VOT_OK" = "1" ] && return 0
 	[ "$VOT_OK" = "0" ] && return 1
 
-	if [ ! -d "$VOT_ROOT" ]; then
-		mount -t debugfs none /sys/kernel/debug 2>/dev/null
-	fi
+	# Read pmic-votable ONLY if debugfs is already mounted by the ROM/kernel;
+	# never mount debugfs globally at runtime on user builds (exposes debugfs mountinfo leak).
 	if [ -d "$VOT_ROOT" ]; then
 		vot_resolve_targets
 		if [ -n "$VOTE_TARGETS" ] && _vot_any_ready; then
@@ -6131,9 +6128,10 @@ case "$1" in
 								esac
 							done
 							if [ -z "$_alive" ]; then
-								_mod=$(cd "${0%/*}/../.." 2>/dev/null && pwd)
+								_mod=$(cd "${0%/*}/.." 2>/dev/null && pwd)
+								[ -f "$_mod/service.sh" ] || _mod=$(cd "${0%/*}/../.." 2>/dev/null && pwd)
 								_wd="$_mod/service.sh"
-								[ -f "$_wd" ] || _wd="${0%/*}/service.sh"
+								[ -f "$_wd" ] || _wd="/data/adb/modules/v2507a_charge_boost/service.sh"
 								if [ -f "$_wd" ]; then
 									nohup /system/bin/sh "$_wd" >/dev/null 2>&1 &
 									echo "Watchdog (service.sh) woken up for auto-restart on unexpected exit"
@@ -6567,7 +6565,6 @@ case "$1" in
 				echo "Unpinned; reverted to auto selection"
 				;;
 			*)
-				[ -d "$VOT_ROOT" ] || mount -t debugfs none /sys/kernel/debug 2>/dev/null
 				if [ ! -d "$VOT_ROOT/$2" ]; then
 					echo "ERR: $VOT_ROOT/$2 not found; run votdiag to see available targets"
 					exit 1
@@ -6582,8 +6579,7 @@ case "$1" in
 		esac
 		;;
 	votdiag)
-		# 只读诊断：查看直控通道状态（debugfs pmic-votable 或 sysfs vfcs_class）。
-		[ -d "$VOT_ROOT" ] || mount -t debugfs none /sys/kernel/debug 2>/dev/null
+		# Read-only direct-control diagnostics (never mounts debugfs).
 		VOT_OK=""; VOT_BACKEND=""
 		votable_ready >/dev/null 2>&1
 		echo "=== Direct Control Diagnostics ==="
@@ -7044,7 +7040,6 @@ case "$1" in
 		fi
 		echo ""
 		echo "---- 7. All Voter Targets ----"
-		[ -d "$VOT_ROOT" ] || mount -t debugfs none /sys/kernel/debug 2>/dev/null
 		if [ -d "$VOT_ROOT" ]; then
 			echo "Root dir = $VOT_ROOT"
 			for _d in "$VOT_ROOT"/*; do
