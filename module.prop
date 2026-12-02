@@ -1,6 +1,6 @@
 id=v2507a_charge_boost
 name=iQOO Z10 Turbo+ Charge Boost (V2507A)
-version=3579
-versionCode=35790
+version=3580
+versionCode=35800
 author=V2507A Native Adaptation
 description=Systemless userspace charging boost for iQOO Z10 Turbo+ (V2507A / Dimensity 9400+): overrides DCHG_FCC via vfcs_class/fchg_fcc_ma with 60-90W presets, master cap (up to 20000mA), 5-stage SOC table, dual thermal protection, pause, and one-tap stock restore. Zero /system mounts, zero debugfs mounts.

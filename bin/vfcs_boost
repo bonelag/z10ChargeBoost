@@ -524,6 +524,7 @@ _prof_flag() {
 }
 
 log() {
+	[ "$LOG_SUPPRESS" = "1" ] && return 0
 	# ★ v3517：日志总开关。
 	#   LOG_EN=0 时直接返回，不写任何文件、不做轮转检查 —— 完全不产生 IO。
 	#   默认 1（开启）：调试期需要日志定位问题，关掉反而难排查。
@@ -1387,15 +1388,9 @@ protocol_ready() {
 	# ★ V2507A (MT6991 / vfcs-core.ko) 原生协议门禁：
 	#   1. debug_chg_protocol_support 为调试屏蔽掩码，常态为 0x0；
 	#   2. chg_protocol_support 为静态 DT 能力位掩码（常态 0x3f，5V USB 也是 0x3f）；
-	#   3. 运行时是否真正进入快充由 cms_class/fastchg_is_ok=1、
-	#      vfcs_class/debug_main_sm(!=INIT) 或 高压供电(>=8V) 决定。
+	#   3. 优先读 vfcs_class/debug_main_sm：仅真快充协议（VFCP/UFCS/PPS/PD/QC/WLS_FCHG）
+	#      视为就绪；INIT/IDLE/CHG（5V 普充）不放行，避免 5V 模式下每 2 秒反复注入/交回。
 	local _fok="" _sm="" _has_dyn=0
-	if [ -r /sys/class/cms_class/fastchg_is_ok ]; then
-		_has_dyn=1
-		PROTO_NODE_MISSING=0
-		read -r _fok < /sys/class/cms_class/fastchg_is_ok 2>/dev/null
-		[ "$_fok" = "1" ] && return 0
-	fi
 	if [ -r /sys/class/vfcs_class/debug_main_sm ]; then
 		_has_dyn=1
 		PROTO_NODE_MISSING=0
@@ -1403,10 +1398,17 @@ protocol_ready() {
 		_sm=$(printf '%s' "$_sm" | tr -d '\r\n')
 		if [ -n "$_sm" ]; then
 			case "$_sm" in
-				*INIT*|*IDLE*|'main_sm:0'|'0') : ;;
+				*VFCP*|*UFCS*|*PPS*|*PD*|*QC*|*WLS_FCHG*) return 0 ;;
+				*INIT*|*IDLE*|*CHG*|'main_sm:0'|'main_sm:6'|'0') return 1 ;;
 				*) return 0 ;;
 			esac
 		fi
+	fi
+	if [ -r /sys/class/cms_class/fastchg_is_ok ]; then
+		_has_dyn=1
+		PROTO_NODE_MISSING=0
+		read -r _fok < /sys/class/cms_class/fastchg_is_ok 2>/dev/null
+		[ "$_fok" = "1" ] && return 0
 	fi
 	[ "$_has_dyn" = "1" ] && return 1
 
@@ -3282,6 +3284,20 @@ unlock() {
 acquire_run_lock()  { try_lock "$LOCKDIR/run" 0; }
 release_run_lock()  { unlock "$LOCKDIR/run"; }
 
+cg_escape_pid() {
+	local _p=${1:-$$} _c
+	[ -n "$_p" ] && [ -d "/proc/$_p" ] || return 0
+	if [ -w /sys/fs/cgroup/unfrozen/cgroup.procs ]; then
+		echo "$_p" > /sys/fs/cgroup/unfrozen/cgroup.procs 2>/dev/null
+	elif [ -w /sys/fs/cgroup/cgroup.procs ]; then
+		echo "$_p" > /sys/fs/cgroup/cgroup.procs 2>/dev/null
+	fi
+	for _c in /dev/cpuctl/cgroup.procs /dev/cpuset/cgroup.procs /dev/memcg/cgroup.procs /dev/blkio/cgroup.procs; do
+		[ -w "$_c" ] && echo "$_p" > "$_c" 2>/dev/null
+	done
+	return 0
+}
+
 spawn_daemon() {
 	# ============================================================
 	# launch 锁：防"两个调用方同时拉起守护"。
@@ -3322,7 +3338,9 @@ spawn_daemon() {
 
 		sh "$self" __daemon </dev/null >/dev/null 2>&1 &
 	fi
-	echo $! > "$PIDFILE"
+	_sp_pid=$!
+	echo "$_sp_pid" > "$PIDFILE"
+	cg_escape_pid "$_sp_pid"
 
 	sleep 1
 	sweep_instances "$(cat "$PIDFILE" 2>/dev/null)"
@@ -4969,6 +4987,7 @@ is_idle_rc() {
 loop() {
 
 	exec </dev/null >/dev/null 2>&1
+	cg_escape_pid "$$"
 
 	if ! acquire_run_lock; then
 		log "Daemon already running (pid ${LOCK_HOLDER:-unknown}); exiting"
@@ -5886,6 +5905,9 @@ set_cal() {
 
 # ---------------- Entry point ----------------
 case "$1" in
+	getjson|status|power|factory|health|debugdump|probe|__alive) LOG_SUPPRESS=1 ;;
+esac
+case "$1" in
 	start)
 		if daemon_running; then
 			echo "Already running (pid $(cat "$PIDFILE"))"
@@ -6124,7 +6146,11 @@ case "$1" in
 						_wd=""; _mod=""; _alive=""
 						for _wp in /proc/[0-9]*; do
 								case "$(tr '\0' ' ' < "$_wp/cmdline" 2>/dev/null)" in
-									*service.sh*) _alive=1; break ;;
+									*v2507a_charge_boost/service.sh*)
+										_alive=1
+										cg_escape_pid "${_wp#/proc/}"
+										break
+										;;
 								esac
 							done
 							if [ -z "$_alive" ]; then
@@ -6134,6 +6160,7 @@ case "$1" in
 								[ -f "$_wd" ] || _wd="/data/adb/modules/v2507a_charge_boost/service.sh"
 								if [ -f "$_wd" ]; then
 									nohup /system/bin/sh "$_wd" >/dev/null 2>&1 &
+									cg_escape_pid "$!"
 									echo "Watchdog (service.sh) woken up for auto-restart on unexpected exit"
 								fi
 							fi
@@ -6171,7 +6198,7 @@ case "$1" in
 		esac
 		;;
 	status)
-		echo "=== vivo V2507A Charge Boost Module v3578 ==="
+		echo "=== vivo V2507A Charge Boost Module v3580 ==="
 		load_profile
 		SOC=$(read_soc); TEMP=$(read_temp); V=$(read_vbat); I=$(read_ibat "$V")
 		TBD=$(read_temp_desc)

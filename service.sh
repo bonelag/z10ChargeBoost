@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # ============================================================
-#  v2507a_charge_boost · service.sh  ★ v3578 V2507A 原生适配 ★
+#  v2507a_charge_boost · service.sh  ★ v3580 V2507A 原生适配 ★
 # ============================================================
 #  【为什么要重写】
 #    旧看门狗每 15 秒做一次存活检查，用的是：
@@ -26,9 +26,13 @@ MODDIR=${0%/*}
 umask 022
 # Clean up legacy system/ dir if left over from an in-place upgrade
 [ -d "$MODDIR/system" ] && rm -rf "$MODDIR/system" 2>/dev/null
-BOOST="$MODDIR/bin/vfcs_boost"
-[ -x "$BOOST" ] || BOOST="$MODDIR/system/bin/vfcs_boost"
-SVC_SIG="$BOOST|v3579"
+if [ -f "$MODDIR/bin/vfcs_boost" ]; then
+	BOOST="$MODDIR/bin/vfcs_boost"
+	[ -x "$BOOST" ] || chmod 755 "$BOOST" 2>/dev/null
+else
+	BOOST="$MODDIR/system/bin/vfcs_boost"
+fi
+SVC_SIG="$BOOST|v3580"
 PROFILE_FILE="/data/adb/v2507a_charge_boost.profile"
 LOG_FILE=/data/adb/v2507a_charge_boost.log
 PIDFILE=/data/adb/v2507a_charge_boost.pid
@@ -148,7 +152,7 @@ daemon_alive() {
 	#   这里用零 fork 的 cg_of / cg_freeze_of
 	#   （v3575 用的是 $(grep|cut)，单次 47ms，每轮多烧 0.3% CPU）。
 	cg_of "$p" || return 0
-	[ "$CG_PATH" = "/unfrozen" ] && return 0
+	[ "$CG_PATH" = "/unfrozen" ] || [ "$CG_PATH" = "/" ] && return 0
 	cg_freeze_of "$CG_PATH" && [ "$CG_FREEZE" = "1" ] && return 1
 	return 0
 }
@@ -182,7 +186,7 @@ read_log_en
 trap 'release_svc_lock; exit 0' EXIT
 trap 'exit 0' INT TERM HUP
 
-log "service.sh started (pid=$$) [v3578]"
+log "service.sh started (pid=$$) [v3580]"
 
 # Wait for sysfs node ready (up to 30s)
 i=0
@@ -232,22 +236,38 @@ fi
 #    注意：迁移只影响当前进程，fork 出的子进程会继承迁移后的 cgroup，
 #    所以要在启动后立刻迁移，越早越好。
 CG_UNFROZEN=/sys/fs/cgroup/unfrozen/cgroup.procs
+CG_ROOT_V2=/sys/fs/cgroup/cgroup.procs
+
+cg_move_v1() {
+	local _p=$1 _c
+	for _c in /dev/cpuctl/cgroup.procs /dev/cpuset/cgroup.procs /dev/memcg/cgroup.procs /dev/blkio/cgroup.procs; do
+		[ -w "$_c" ] && echo "$_p" > "$_c" 2>/dev/null
+	done
+	return 0
+}
 
 cg_thaw() {
-	local _pid=$1
+	local _pid=$1 _dst=""
 	[ -z "$_pid" ] && return 1
 	[ -d "/proc/$_pid" ] || return 1
 	cg_of "$_pid" || return 0
-	[ "$CG_PATH" = "/unfrozen" ] && return 0
-	# 天玑 Android 15 (V2507A) 等机型无 /sys/fs/cgroup/unfrozen：仅当确实被冻结时才报错
-	if [ ! -w "$CG_UNFROZEN" ]; then
+	if [ "$CG_PATH" = "/unfrozen" ] || [ "$CG_PATH" = "/" ]; then
+		return 0
+	fi
+	if [ -w "$CG_UNFROZEN" ]; then
+		_dst="$CG_UNFROZEN"
+	elif [ -w "$CG_ROOT_V2" ]; then
+		_dst="$CG_ROOT_V2"
+	fi
+	if [ -z "$_dst" ]; then
 		cg_freeze_of "$CG_PATH"
 		[ "$CG_FREEZE" = "1" ] && return 1
 		return 0
 	fi
-	echo "$_pid" > "$CG_UNFROZEN" 2>/dev/null
+	echo "$_pid" > "$_dst" 2>/dev/null
+	cg_move_v1 "$_pid"
 	cg_of "$_pid" || return 1
-	[ "$CG_PATH" = "/unfrozen" ] && return 0
+	[ "$CG_PATH" = "/unfrozen" ] || [ "$CG_PATH" = "/" ] && return 0
 	return 1
 }
 
@@ -323,23 +343,33 @@ cg_freeze_of() {
 }
 
 CG_SELF_CHECK() {
-	local _pid=$$ _cg
+	local _pid=$$ _cg _dst=""
 	cg_of "$_pid" || return 0          # Skip if unreadable
 	_cg="$CG_PATH"
-	[ "$_cg" = "/unfrozen" ] && { SELF_DRIFT_N=0; SELF_DRIFT_LAST_CG=""; return 0; }
-	if [ ! -w "$CG_UNFROZEN" ]; then
+	if [ "$_cg" = "/unfrozen" ] || [ "$_cg" = "/" ]; then
+		SELF_DRIFT_N=0
+		SELF_DRIFT_LAST_CG=""
+		return 0
+	fi
+	if [ -w "$CG_UNFROZEN" ]; then
+		_dst="$CG_UNFROZEN"
+	elif [ -w "$CG_ROOT_V2" ]; then
+		_dst="$CG_ROOT_V2"
+	fi
+	if [ -z "$_dst" ]; then
 		cg_freeze_of "$_cg"
 		if [ "$CG_FREEZE" != "1" ]; then
 			SELF_DRIFT_N=0
 			SELF_DRIFT_LAST_CG=""
 			return 0
 		fi
-	elif echo "$_pid" > "$CG_UNFROZEN" 2>/dev/null; then
+	elif echo "$_pid" > "$_dst" 2>/dev/null; then
+		cg_move_v1 "$_pid"
 		cg_of "$_pid"
-		if [ "$CG_PATH" = "/unfrozen" ]; then
+		if [ "$CG_PATH" = "/unfrozen" ] || [ "$CG_PATH" = "/" ]; then
 			[ "$SELF_DRIFT_LOGGED" = "1" ] || {
 				SELF_DRIFT_LOGGED=1
-				log "Watchdog: moved self back to unfrozen cgroup (further moves suppressed)"
+				log "Watchdog: moved self back to safe cgroup ${CG_PATH} (further moves suppressed)"
 			}
 			SELF_DRIFT_N=0
 			SELF_DRIFT_LAST_CG=""

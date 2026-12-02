@@ -1,10 +1,18 @@
 
 MODDIR="${0%/*}"
 umask 022
-BOOST="$MODDIR/bin/vfcs_boost"
-[ -x "$BOOST" ] || BOOST="/data/adb/modules/v2507a_charge_boost/bin/vfcs_boost"
-[ -x "$BOOST" ] || BOOST="$MODDIR/system/bin/vfcs_boost"
-[ -x "$BOOST" ] || BOOST="/data/adb/modules/v2507a_charge_boost/system/bin/vfcs_boost"
+BOOST=""
+for _b in "$MODDIR/bin/vfcs_boost" \
+          "/data/adb/modules/v2507a_charge_boost/bin/vfcs_boost" \
+          "$MODDIR/system/bin/vfcs_boost" \
+          "/data/adb/modules/v2507a_charge_boost/system/bin/vfcs_boost"; do
+	if [ -f "$_b" ]; then
+		BOOST="$_b"
+		[ -x "$BOOST" ] || chmod 755 "$BOOST" 2>/dev/null
+		break
+	fi
+done
+[ -n "$BOOST" ] || BOOST="$MODDIR/bin/vfcs_boost"
 
 NODE="/sys/class/vfcs_class/fchg_fcc_ma"
 PROFILE_FILE="/data/adb/v2507a_charge_boost.profile"

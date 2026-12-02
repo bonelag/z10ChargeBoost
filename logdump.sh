@@ -22,10 +22,18 @@ if [ ! -f "$MODDIR/module.prop" ]; then
 fi
 
 umask 022
-BOOST="$MODDIR/bin/vfcs_boost"
-[ -x "$BOOST" ] || BOOST="/data/adb/modules/v2507a_charge_boost/bin/vfcs_boost"
-[ -x "$BOOST" ] || BOOST="/data/adb/modules_update/v2507a_charge_boost/bin/vfcs_boost"
-[ -x "$BOOST" ] || BOOST="$MODDIR/system/bin/vfcs_boost"
+BOOST=""
+for _b in "$MODDIR/bin/vfcs_boost" \
+          "/data/adb/modules/v2507a_charge_boost/bin/vfcs_boost" \
+          "/data/adb/modules_update/v2507a_charge_boost/bin/vfcs_boost" \
+          "$MODDIR/system/bin/vfcs_boost"; do
+	if [ -f "$_b" ]; then
+		BOOST="$_b"
+		[ -x "$BOOST" ] || chmod 755 "$BOOST" 2>/dev/null
+		break
+	fi
+done
+[ -n "$BOOST" ] || BOOST="$MODDIR/bin/vfcs_boost"
 
 LOG=/data/adb/v2507a_charge_boost.log
 STAMP=$(date '+%Y%m%d_%H%M%S' 2>/dev/null)
@@ -82,10 +90,10 @@ fi
 # ------------------------------------------------------------------
 # 1. Main snapshot
 # ------------------------------------------------------------------
-if [ -x "$BOOST" ]; then
-	"$BOOST" debugdump > "$WORK/02_debugdump.txt" 2>&1
+if [ -f "$BOOST" ]; then
+	sh "$BOOST" debugdump > "$WORK/02_debugdump.txt" 2>&1
 else
-	echo "vfcs_boost missing or not executable: $BOOST" > "$WORK/02_debugdump.txt"
+	echo "vfcs_boost missing: $BOOST" > "$WORK/02_debugdump.txt"
 fi
 
 # ------------------------------------------------------------------
