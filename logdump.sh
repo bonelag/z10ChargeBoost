@@ -35,20 +35,25 @@ for _b in "$MODDIR/bin/vfcs_boost" \
 done
 [ -n "$BOOST" ] || BOOST="$MODDIR/bin/vfcs_boost"
 
-LOG=/data/adb/v2507a_charge_boost.log
+DATA_DIR="/data/adb/z10chargeboost"
+mkdir -p "$DATA_DIR" 2>/dev/null
+LOG="$DATA_DIR/v2507a_charge_boost.log"
+PROFILE_FILE="$DATA_DIR/v2507a_charge_boost.profile"
+PIDFILE="$DATA_DIR/v2507a_charge_boost.pid"
 STAMP=$(date '+%Y%m%d_%H%M%S' 2>/dev/null)
 [ -n "$STAMP" ] || STAMP=$(date '+%s' 2>/dev/null)
 
 OUTDIR=/sdcard/Download
 mkdir -p "$OUTDIR" 2>/dev/null
 if ! : > "$OUTDIR/.wtest_v2507a" 2>/dev/null; then
-	OUTDIR=/data/local/tmp
+	OUTDIR="$DATA_DIR"
 else
 	rm -f "$OUTDIR/.wtest_v2507a" 2>/dev/null
 fi
 
 NAME="v2507a_dbg_$STAMP"
-WORK="/data/local/tmp/$NAME"
+TMP_DIR="$DATA_DIR/tmp"
+WORK="$TMP_DIR/$NAME"
 OUT="$OUTDIR/$NAME.tar.gz"
 
 mkdir -p "$WORK" 2>/dev/null || exit 1
@@ -111,14 +116,14 @@ fi
 # ------------------------------------------------------------------
 {
 	echo "===== profile ====="
-	if [ -f /data/adb/v2507a_charge_boost.profile ]; then
-		cat /data/adb/v2507a_charge_boost.profile 2>/dev/null
+	if [ -f "$PROFILE_FILE" ]; then
+		cat "$PROFILE_FILE" 2>/dev/null
 	else
 		echo "(No profile, using defaults)"
 	fi
 	echo ""
 	echo "===== Runtime ledger files ====="
-	for f in /data/adb/v2507a_charge_boost.*; do
+	for f in "$DATA_DIR"/v2507a_charge_boost.*; do
 		[ -f "$f" ] || continue
 		case "$f" in
 			*.status.json)
@@ -261,8 +266,8 @@ fi
 	ps -A -o pid,ppid,args 2>/dev/null | grep -iE 'vfcs_boost|v2507a|__daemon' | grep -v grep
 	echo ""
 	echo "===== Daemon liveness ====="
-	if [ -f /data/adb/v2507a_charge_boost.pid ]; then
-		p=$(cat /data/adb/v2507a_charge_boost.pid 2>/dev/null)
+	if [ -f "$PIDFILE" ]; then
+		p=$(cat "$PIDFILE" 2>/dev/null)
 		echo "pidfile = $p"
 		if kill -0 "$p" 2>/dev/null; then echo "alive: yes"; else echo "alive: no (stale pidfile)"; fi
 	else
@@ -315,16 +320,17 @@ RC=$?
 
 if [ "$RC" = "0" ] && [ -s "$OUT" ]; then
 	SZ=$(wc -c < "$OUT" 2>/dev/null)
+	rm -rf "$WORK" 2>/dev/null
+	rmdir "$TMP_DIR" 2>/dev/null
 	say "=================================================="
 	say " Debug log bundle generated"
 	say "=================================================="
 	say ""
 	say " File: $OUT"
 	say " Size: $SZ bytes"
-	say " Raw : $WORK"
+	say " Temp: cleaned ($WORK)"
 	say ""
 	say " Share the archive file directly (standard .tar.gz)."
-	say " You may delete the temporary raw folder if unneeded."
 	say "=================================================="
 	RESULT_PATH="$OUT"
 else

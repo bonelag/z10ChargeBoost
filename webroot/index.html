@@ -1751,6 +1751,66 @@ code{
   margin-top:6px;
   line-height:1.6;
 }
+/* ---------- v3581: Quick Hub, Action Grid & Collapsible Details ---------- */
+.qh-card{padding:14px}
+.qh-title{
+  display:flex;align-items:center;justify-content:space-between;
+  font-size:12px;font-weight:700;color:var(--t2);letter-spacing:.2px;
+  margin-bottom:8px;
+}
+.qh-sub{font-size:11px;font-weight:500;color:var(--t3)}
+.qh-div{height:1px;background:var(--line);margin:12px 0}
+.qa-grid{
+  display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px;
+}
+.qa-btn{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+  padding:10px 6px;border-radius:14px;border:1px solid var(--line);
+  background:var(--card-2,rgba(128,128,128,.08));color:var(--t1);
+  font-size:11.5px;font-weight:600;line-height:1.25;text-align:center;
+  cursor:pointer;-webkit-tap-highlight-color:transparent;
+  transition:transform .12s ease,background .15s ease,border-color .15s ease;
+}
+.qa-btn:active{transform:scale(.96)}
+.qa-btn:disabled{opacity:.5;pointer-events:none}
+.qa-btn svg{width:18px;height:18px;flex-shrink:0}
+.qa-btn.accent{
+  background:rgba(255,138,0,.14);border-color:rgba(255,138,0,.42);color:var(--nav-accent,#ff7a00);
+}
+.qa-btn.ok{
+  background:rgba(48,164,108,.14);border-color:rgba(48,164,108,.42);color:var(--ok,#30a46c);
+}
+.qa-btn.warn{
+  background:rgba(255,149,0,.18);border-color:rgba(255,149,0,.55);color:#ff8800;
+}
+.mi-fold{
+  border-radius:var(--r,20px);background:var(--card);border:1px solid var(--line);
+  margin:10px 0;overflow:hidden;
+}
+.mi-fold > summary{
+  list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:13px 15px;font-size:13px;font-weight:600;color:var(--t1);cursor:pointer;
+  -webkit-tap-highlight-color:transparent;
+}
+.mi-fold > summary::-webkit-details-marker{display:none}
+.mi-fold > summary .fold-sub{font-size:11.5px;font-weight:500;color:var(--t3);margin-left:auto}
+.mi-fold > summary .fold-chev{
+  width:16px;height:16px;color:var(--t3);transition:transform .18s ease;flex-shrink:0;
+}
+.mi-fold[open] > summary .fold-chev{transform:rotate(180deg)}
+.mi-fold-body{padding:0 14px 14px;border-top:1px solid var(--line)}
+.mi-fold-body .mi-card{margin:10px 0 0;box-shadow:none}
+.sc-chip{
+  display:inline-flex;align-items:center;gap:4px;
+  padding:5px 9px;border-radius:999px;border:1px solid var(--line);
+  background:var(--card-2,rgba(128,128,128,.08));color:var(--t1);
+  font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;
+  -webkit-tap-highlight-color:transparent;
+}
+.sc-chip.on{
+  border-color:rgba(48,164,108,.45);background:rgba(48,164,108,.12);color:var(--ok,#30a46c);
+}
+.sc-chip svg{width:13px;height:13px}
 </style>
 </head>
 <body>
@@ -1792,7 +1852,7 @@ code{
 </div>
 
 <!-- ============================================================
-     Page 1 · Home
+     Page 1 · Home (Quick Control Dashboard)
      ============================================================ -->
 <div class="mi-page on" id="page1">
 
@@ -1802,29 +1862,7 @@ code{
 
   <div class="whybar" id="whyBar" style="display:none"></div>
 
-  <div class="mi-card devinfo">
-    <div class="devinfo-head">
-      <span class="devinfo-badge" data-i18n="nativeBadge">Hỗ trợ gốc</span>
-      <span class="devinfo-title">iQOO Z10 Turbo+</span>
-    </div>
-    <div class="devinfo-sub">V2507A · Dimensity 9400+ (MT6991) · Android 15</div>
-    <div class="devinfo-grid">
-      <div class="devinfo-cell">
-        <div class="devinfo-k" data-i18n="peakTheory">Đỉnh lý thuyết</div>
-        <div class="devinfo-v"><span id="dvPeakW">90</span><small>W</small></div>
-      </div>
-      <div class="devinfo-cell">
-        <div class="devinfo-k" data-i18n="curLimit">Giới hạn dòng</div>
-        <div class="devinfo-v"><span id="dvCap">20000</span><small>mA</small></div>
-      </div>
-      <div class="devinfo-cell">
-        <div class="devinfo-k" data-i18n="injectChan">Kênh điều khiển</div>
-        <div class="devinfo-v devinfo-v-txt" id="dvChan">—</div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Primary metrics: Power + Temp -->
+  <!-- Primary metrics FIRST: Power + Temp -->
   <div class="mi-hero">
     <div class="mi-hero-2col">
       <div class="col-l">
@@ -1842,12 +1880,12 @@ code{
     </div>
   </div>
 
-  <div class="mi-sec">
-    <span data-i18n="liveMonitor">Theo dõi trực tiếp</span>
-    <span class="upd" id="updTxt">—</span>
-  </div>
-
-  <div class="mi-card">
+  <!-- Live 4-cell grid -->
+  <div class="mi-card" style="margin-top:10px">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+      <span style="font-size:12px;font-weight:700;color:var(--t2)" data-i18n="liveMonitor">Theo dõi trực tiếp</span>
+      <span class="upd" id="updTxt" style="font-size:11px;color:var(--t3)">—</span>
+    </div>
     <div class="mi-grid">
       <div class="cell">
         <div class="ck" data-i18n="battSoc">Mức pin SOC</div>
@@ -1867,30 +1905,61 @@ code{
         <div class="cv" id="vChgV">—<small>V</small></div>
       </div>
     </div>
+    <div class="hint" id="metaHint" style="margin:8px 2px 0;font-size:11px">—</div>
   </div>
 
-  <!-- Node & sensor metadata line -->
-  <div class="hint" id="metaHint" style="margin:2px 6px 0">—</div>
+  <!-- Quick Control Hub: Profile + Power Presets + Instant Actions RIGHT ON HOME -->
+  <div class="mi-card qh-card" style="margin-top:10px">
+    <div class="qh-title">
+      <span data-i18n="quickCtrlTitle">Điều khiển nhanh</span>
+      <span class="qh-sub" data-i18n="quickCtrlSub">1 chạm · hiệu lực tức thì</span>
+    </div>
 
-  <!-- Current parameters explanation (V2507A Native DT model) -->
-  <div class="mi-card note">
-    <div class="caprow" style="margin-bottom:7px">
-      <span class="caprow-k" data-i18n="dtLimitLbl">Giới hạn DT máy</span>
-      <span class="caprow-v"><span id="capDt">15600</span> mA</span>
+    <div class="mi-seg" id="homeGearSeg">
+      <button class="tab" data-a="1"><span data-i18n="prof1">Siêu tốc</span><small data-i18n="prof1Sub">Nhanh nhất</small></button>
+      <button class="tab" data-a="2"><span data-i18n="prof2">Cân bằng</span><small data-i18n="prof2Sub">Mát hơn</small></button>
+      <button class="tab" data-a="3"><span data-i18n="prof3">Nguyên bản</span><small data-i18n="prof3Sub">Tắt</small></button>
     </div>
-    <div class="caprow" style="margin-bottom:7px">
-      <span class="caprow-k" data-i18n="totalLimitLbl">Tổng giới hạn dòng</span>
-      <span class="caprow-v"><span id="capNow">15600</span> mA<span class="caprow-x" id="capMode">Mức yêu cầu</span></span>
+
+    <div class="preset-block" id="homePresetBlock" style="margin-top:10px">
+      <div class="preset-hdr">
+        <span data-i18n="presetTitle">Chọn nhanh công suất</span>
+        <span class="preset-sub" data-i18n="presetSub">Quy đổi 4.50V</span>
+      </div>
+      <div class="preset-grid" id="homePresets">
+        <button type="button" class="preset-btn" data-w="60" data-ma="13300"><b>60W</b><small>13300 mA</small></button>
+        <button type="button" class="preset-btn" data-w="70" data-ma="15600"><b>70W</b><small>15600 mA</small></button>
+        <button type="button" class="preset-btn" data-w="80" data-ma="17800"><b>80W</b><small>17800 mA</small></button>
+        <button type="button" class="preset-btn" data-w="90" data-ma="20000"><b>90W</b><small>20000 mA</small></button>
+      </div>
     </div>
-    <div class="caprow" style="margin-bottom:9px">
-      <span class="caprow-k" data-i18n="afterThermLbl">Sau giảm theo nhiệt</span>
-      <span class="caprow-v"><span id="capW">15600</span> mA<span class="caprow-x"><span data-i18n="battPeakPrefix">Đỉnh pin ≈ </span><span id="capWin">70</span> W</span></span>
+
+    <div class="qa-grid">
+      <button type="button" class="qa-btn accent" id="btnKick">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/>
+        </svg>
+        <span data-i18n="btnKick">Kích sạc nhanh</span>
+      </button>
+      <button type="button" class="qa-btn" id="btnPauseToggle">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>
+        </svg>
+        <span id="pauseToggleLbl" data-i18n="btnPauseShort">Tạm ngưng</span>
+      </button>
+      <button type="button" class="qa-btn" id="btnShortcut">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/>
+          <rect x="3" y="13" width="8" height="8" rx="2"/><path d="M17 13v8M13 17h8"/>
+        </svg>
+        <span id="shortcutLbl" data-i18n="btnShortcutCreate">Tạo lối tắt</span>
+      </button>
     </div>
-    <div style="font-size:11px;color:var(--t3);line-height:1.6;padding-top:8px;border-top:1px solid var(--line)" data-i18n-html="noteFormulaHtml">
-      Giá trị ghi = <b>Tổng giới hạn × Giảm theo nhiệt</b> (97/91/81/72/63%).<br>
-      Chiếm quyền trực tiếp <b>DCHG_FCC</b> qua <code>vfcs_class/fchg_fcc_ma</code>, bỏ qua hãm nhiệt/sáng màn hình mặc định;
-      công suất thực tế vẫn phụ thuộc giao thức sạc (FlashCharge tối đa 20A / DT 15.6A / PPS 10A / UFCS 8A) và PDO củ sạc.
-    </div>
+
+    <div id="pauseStat" class="dynhint" style="font-size:11.5px;color:var(--dim);line-height:1.55;margin-top:10px;padding-top:8px;border-top:1px solid var(--line)"></div>
+    <!-- Legacy hidden refs for JS compatibility -->
+    <button id="btnPause" style="display:none"></button>
+    <button id="btnResume" style="display:none"></button>
   </div>
 
   <!-- Hidden elements for JS state attributes -->
@@ -1898,52 +1967,93 @@ code{
   <div id="mPower" style="display:none"></div>
   <div id="mTemp" style="display:none"></div>
 
-  <!-- ---------- Boost Toggle (Temporary Pause / Resume) ---------- -->
-  <div class="mi-sec" data-i18n="tempPauseSec">Tạm ngưng</div>
-
-  <div class="mi-card">
-    <div style="font-size:12.5px;color:var(--dim);line-height:1.6;margin-bottom:12px" data-i18n-html="tempPauseDesc">
-      Gỡ toàn bộ can thiệp nhưng vẫn <b>giữ nguyên cấu hình</b> qua lần khởi động lại. Phù hợp khi cắm sạc chậm / trên xe.
-    </div>
-    <div class="mi-btn-row">
-      <button class="mi-btn" id="btnPause" data-i18n="btnPause">Tạm ngưng sạc nhanh</button>
-      <button class="mi-btn primary" id="btnResume" data-i18n="btnResume">Tiếp tục tăng tốc</button>
-    </div>
-    <div id="pauseStat" class="dynhint" style="font-size:12px;color:var(--dim);line-height:1.7;
-         padding-top:10px;border-top:1px solid var(--card-3)"></div>
-  </div>
-
-  <!-- ---------- Restore Stock + Diagnostics ---------- -->
-  <div class="mi-sec" data-i18n="maintSec">Bảo trì</div>
-
-  <div class="mi-card pad">
-    <div style="font-size:12.5px;color:var(--dim);line-height:1.6;margin-bottom:12px" data-i18n-html="restoreDesc">
-      Khôi phục gốc: gỡ toàn bộ can thiệp và chuyển về cấu hình Nguyên bản (không tự chạy lại sau khi khởi động lại). <b>Không xoá cấu hình hay gỡ module.</b><br>
-      Khác với Tạm ngưng: muốn bật lại tăng tốc cần chọn lại cấu hình.
-    </div>
-    <button class="mi-btn danger" id="btnRestore" style="width:100%" data-i18n="btnRestore">Khôi phục gốc</button>
-
-    <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--card-3)">
-      <div class="switchrow">
-        <div>
-          <div style="font-size:13.5px;font-weight:600" data-i18n="recLogTitle">Ghi nhật ký chạy</div>
-          <div style="font-size:11.5px;color:var(--dim);margin-top:2px" data-i18n="recLogSub">
-            Ghi vào /data/adb, tự xoay vòng khi quá 256KB
+  <!-- Collapsible Device Specs & DT Details -->
+  <details class="mi-fold" id="foldDevice">
+    <summary>
+      <span data-i18n="foldDevTitle">Thông số thiết bị &amp; DT</span>
+      <span class="fold-sub">iQOO Z10 Turbo+ · V2507A</span>
+      <svg class="fold-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+    </summary>
+    <div class="mi-fold-body">
+      <div class="mi-card devinfo" style="margin-top:10px">
+        <div class="devinfo-head">
+          <span class="devinfo-badge" data-i18n="nativeBadge">Hỗ trợ gốc</span>
+          <span class="devinfo-title">iQOO Z10 Turbo+</span>
+        </div>
+        <div class="devinfo-sub">V2507A · Dimensity 9400+ (MT6991) · Android 15</div>
+        <div class="devinfo-grid">
+          <div class="devinfo-cell">
+            <div class="devinfo-k" data-i18n="peakTheory">Đỉnh lý thuyết</div>
+            <div class="devinfo-v"><span id="dvPeakW">90</span><small>W</small></div>
+          </div>
+          <div class="devinfo-cell">
+            <div class="devinfo-k" data-i18n="curLimit">Giới hạn dòng</div>
+            <div class="devinfo-v"><span id="dvCap">20000</span><small>mA</small></div>
+          </div>
+          <div class="devinfo-cell">
+            <div class="devinfo-k" data-i18n="injectChan">Kênh điều khiển</div>
+            <div class="devinfo-v devinfo-v-txt" id="dvChan">—</div>
           </div>
         </div>
-        <div class="pillrow" id="logEnRow">
-          <button class="pill on" data-le="0" id="logEnOff" data-i18n="off">Tắt</button>
-          <button class="pill"    data-le="1" id="logEnOn" data-i18n="on">Bật</button>
+      </div>
+
+      <div class="mi-card note">
+        <div class="caprow" style="margin-bottom:7px">
+          <span class="caprow-k" data-i18n="dtLimitLbl">Giới hạn DT máy</span>
+          <span class="caprow-v"><span id="capDt">15600</span> mA</span>
+        </div>
+        <div class="caprow" style="margin-bottom:7px">
+          <span class="caprow-k" data-i18n="totalLimitLbl">Tổng giới hạn dòng</span>
+          <span class="caprow-v"><span id="capNow">15600</span> mA<span class="caprow-x" id="capMode">Mức yêu cầu</span></span>
+        </div>
+        <div class="caprow" style="margin-bottom:9px">
+          <span class="caprow-k" data-i18n="afterThermLbl">Sau giảm theo nhiệt</span>
+          <span class="caprow-v"><span id="capW">15600</span> mA<span class="caprow-x"><span data-i18n="battPeakPrefix">Đỉnh pin ≈ </span><span id="capWin">70</span> W</span></span>
+        </div>
+        <div style="font-size:11px;color:var(--t3);line-height:1.6;padding-top:8px;border-top:1px solid var(--line)" data-i18n-html="noteFormulaHtml">
+          Giá trị ghi = <b>Tổng giới hạn × Giảm theo nhiệt</b> (97/91/81/72/63%).<br>
+          Chiếm quyền trực tiếp <b>DCHG_FCC</b> qua <code>vfcs_class/fchg_fcc_ma</code>, bỏ qua hãm nhiệt/sáng màn hình mặc định;
+          công suất thực tế vẫn phụ thuộc giao thức sạc (FlashCharge tối đa 20A / DT 15.6A / PPS 10A / UFCS 8A) và PDO củ sạc.
         </div>
       </div>
-      <button class="mi-btn" id="btnLogDump" style="width:100%;margin-top:12px" data-i18n="btnLogDump">Xuất gói chẩn đoán</button>
-      <div id="logDumpOut" style="font-size:12px;color:var(--dim);line-height:1.5;margin-top:8px;white-space:pre-wrap;word-break:break-all"></div>
-
-      <!-- ★ v3570：One-tap health check -->
-      <button class="mi-btn primary" id="btnHealth" style="width:100%;margin-top:12px" data-i18n="btnHealth">Kiểm tra CPU / Sức khoẻ</button>
-      <div id="healthOut" style="margin-top:10px"></div>
     </div>
-  </div>
+  </details>
+
+  <!-- Collapsible Maintenance & Diagnostics -->
+  <details class="mi-fold" id="foldMaint">
+    <summary>
+      <span data-i18n="maintSec">Bảo trì &amp; Chẩn đoán</span>
+      <span class="fold-sub" data-i18n="foldMaintSub">Khôi phục · Nhật ký · CPU</span>
+      <svg class="fold-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+    </summary>
+    <div class="mi-fold-body">
+      <div style="font-size:12px;color:var(--dim);line-height:1.6;margin:10px 0" data-i18n-html="restoreDesc">
+        Khôi phục gốc: gỡ toàn bộ can thiệp và chuyển về cấu hình Nguyên bản (không tự chạy lại sau khi khởi động lại). <b>Không xoá cấu hình hay gỡ module.</b>
+      </div>
+      <button class="mi-btn danger" id="btnRestore" style="width:100%" data-i18n="btnRestore">Khôi phục gốc</button>
+
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--card-3)">
+        <div class="switchrow">
+          <div>
+            <div style="font-size:13.5px;font-weight:600" data-i18n="recLogTitle">Ghi nhật ký chạy</div>
+            <div style="font-size:11.5px;color:var(--dim);margin-top:2px" data-i18n="recLogSub">
+              Ghi vào /data/adb/z10chargeboost, tự xoay vòng khi quá 256KB
+            </div>
+          </div>
+          <div class="pillrow" id="logEnRow">
+            <button class="pill on" data-le="0" id="logEnOff" data-i18n="off">Tắt</button>
+            <button class="pill"    data-le="1" id="logEnOn" data-i18n="on">Bật</button>
+          </div>
+        </div>
+        <div class="mi-btn-row" style="margin-top:12px">
+          <button class="mi-btn" id="btnLogDump" data-i18n="btnLogDump">Xuất gói chẩn đoán</button>
+          <button class="mi-btn primary" id="btnHealth" data-i18n="btnHealth">Kiểm tra CPU / Sức khoẻ</button>
+        </div>
+        <div id="logDumpOut" style="font-size:12px;color:var(--dim);line-height:1.5;margin-top:8px;white-space:pre-wrap;word-break:break-all"></div>
+        <div id="healthOut" style="margin-top:10px"></div>
+      </div>
+    </div>
+  </details>
 
 </div>
 
@@ -2277,29 +2387,23 @@ var BIN_CANDIDATES = [
   '/data/adb/modules_update/v2507a_charge_boost/system/bin/vfcs_boost'
 ];
 var BIN = BIN_CANDIDATES[0];
+var SH_BIN = 'sh';
 var BIN_RESOLVED = false;
 function resolveBin(){
   if (BIN_RESOLVED || BRIDGE !== 'ksu') return Promise.resolve(BIN);
-  var probe = 'for p in ' + BIN_CANDIDATES.map(function(p){ return '"' + p + '"'; }).join(' ') +
-    '; do [ -f "$p" ] && { echo "$p"; break; }; done';
+  var probe = 'B=""; for p in ' + BIN_CANDIDATES.map(function(p){ return '"' + p + '"'; }).join(' ') +
+    '; do [ -f "$p" ] && { B="$p"; break; }; done; S="sh"; [ -x /data/adb/ksu/bin/busybox ] && S="/data/adb/ksu/bin/busybox sh"; printf "%s\\n%s\\n" "$B" "$S"';
   return exec(probe, 4000).then(function(r){
-    var p = (r && r.stdout || '').trim().split(/\r?\n/)[0];
-    if (p) BIN = p;
+    var lines = (r && r.stdout || '').trim().split(/\r?\n/);
+    if (lines[0]) BIN = lines[0];
+    if (lines[1]) SH_BIN = lines[1];
     BIN_RESOLVED = true;
     return BIN;
   }, function(){ return BIN; });
 }
 
-// 守护进程的每个常驻循环（主干预/协商等待/待机监听）都会把完整 JSON
-// 原子写入该文件；WebUI 打开与轮询时只需 cat 这一个文件 —— 一次极轻
-// root exec（几十毫秒），不再让 shell 现场解析 226KB 主脚本
-// （旧路径空闲 0.2s、充电时 2~5s，这正是"每次打开界面都要等一会"的主因）。
-// 缓存超过 CACHE_MAX_AGE 秒视为过期（守护未运行/刚装模块/stop 后），
-// 此时才回退完整 getjson 现场读取，正确性不受影响。
-var CACHE_FILE = '/data/adb/v2507a_charge_boost.status.json';
-var CACHE_MAX_AGE = 90;   // 秒。守护空闲态实测 41s 刷一次（3 轮 × (sleep10+1.3s)），
-                          //   调小是为了"守护已停/刚装模块"时更快回退到现场直读，
-                          //   避免拿着很久以前的快照显示成当前状态。
+var CACHE_FILE = '/data/adb/z10chargeboost/v2507a_charge_boost.status.json';
+var CACHE_MAX_AGE = 12;   // v3581: daemon refreshes on every transition + every 4s while charging
 
 // ============================================================
 //  「不用等待」的读取方案（三件套）
@@ -2475,11 +2579,30 @@ var I18N = {
     tempPauseDesc: 'Gỡ toàn bộ can thiệp nhưng vẫn <b>giữ nguyên cấu hình</b> qua lần khởi động lại. Phù hợp khi cắm sạc chậm / trên xe.',
     btnPause: 'Tạm ngưng sạc nhanh',
     btnResume: 'Tiếp tục tăng tốc',
-    maintSec: 'Bảo trì',
+    quickCtrlTitle: 'Điều khiển nhanh',
+    quickCtrlSub: '1 chạm · hiệu lực tức thì',
+    btnKick: 'Kích sạc nhanh',
+    kicking: 'Đang kích lại…',
+    kickedOk: 'Đã kích hoạt sạc nhanh!',
+    kickedSlow5v: 'Đã khởi động lại cổng sạc — củ/cáp hiện chỉ cấp 5V',
+    kickedIdle: 'Chưa cắm sạc',
+    kickFail: 'Kích thất bại: {e}',
+    btnPauseShort: 'Tạm ngưng',
+    btnResumeShort: 'Tiếp tục',
+    btnShortcutCreate: 'Tạo lối tắt',
+    btnShortcutRemove: 'Xoá lối tắt',
+    shortcutBusy: 'Đang xử lý…',
+    shortcutCreated: 'Đã tạo icon Charge Boost ngoài màn hình & danh mục app! Lần đầu mở hãy bật Root cho Charge Boost trong KernelSU → Siêu người dùng',
+    shortcutRemoved: 'Đã gỡ lối tắt Charge Boost',
+    shortcutFail: 'Thao tác lối tắt lỗi: {e}',
+    askShortcutRemove: 'Gỡ biểu tượng lối tắt "Charge Boost" khỏi danh mục ứng dụng và màn hình chính?',
+    foldDevTitle: 'Thông số thiết bị & DT',
+    foldMaintSub: 'Khôi phục · Nhật ký · CPU',
+    maintSec: 'Bảo trì & Chẩn đoán',
     restoreDesc: 'Khôi phục gốc: gỡ toàn bộ can thiệp và chuyển về cấu hình Nguyên bản (không tự chạy lại sau khi khởi động lại). <b>Không xoá cấu hình hay gỡ module.</b><br>Khác với Tạm ngưng: muốn bật lại tăng tốc cần chọn lại cấu hình.',
     btnRestore: 'Khôi phục gốc',
     recLogTitle: 'Ghi nhật ký chạy',
-    recLogSub: 'Ghi vào /data/adb, tự xoay vòng khi quá 256KB',
+    recLogSub: 'Ghi vào /data/adb/z10chargeboost, tự xoay vòng khi quá 256KB',
     off: 'Tắt',
     on: 'Bật',
     btnLogDump: 'Xuất gói chẩn đoán',
@@ -2702,6 +2825,10 @@ var I18N = {
     errBadJson: 'Phản hồi JSON không hợp lệ ({len} byte)\n\n80 ký tự đầu: {head}\n\nCó thể lệch phiên bản giữa script module và WebUI.',
     pauseCurOn: '<b style="color:var(--warn,#d97706)">Trạng thái: Đang tạm ngưng</b><br>Đã gỡ can thiệp; sạc do hệ thống quản lý.',
     pauseCurActive: '<b style="color:var(--ok,#30a46c)">Trạng thái: Đang tăng tốc</b>',
+    pauseCurSlow5v: '<b style="color:var(--warn,#d97706)">Trạng thái: Đang sạc chậm 5V</b><br>Bấm "Kích sạc nhanh" để thương lượng lại không cần rút cáp.',
+    pauseCurIdle: '<b style="color:var(--t2,#888)">Trạng thái: Đang nghỉ</b> (chưa cắm sạc)',
+    pauseCurStock: '<b style="color:var(--t2,#888)">Trạng thái: Nguyên bản</b> (tắt can thiệp)',
+    pauseCurStandby: '<b style="color:var(--warn,#d97706)">Trạng thái: Đang chờ</b> (xem ghi chú phía trên)',
     pauseDaemonOff: '<br>(Daemon chưa chạy; bấm "Tiếp tục tăng tốc" để bật lại)',
     askPauseMsg: 'Tạm ngưng tăng tốc?\n\n- Gỡ toàn bộ can thiệp nhưng giữ cấu hình qua lần khởi động lại\n- Bấm "Tiếp tục tăng tốc" sau để bật lại\n\nPhù hợp khi cắm sạc chậm / trên xe.',
     pausing: 'Đang tạm ngưng...',
@@ -2759,11 +2886,30 @@ var I18N = {
     tempPauseDesc: 'Clears all overrides while <b>keeping config</b> across reboots. Ideal for slow or car chargers.',
     btnPause: 'Pause Boost',
     btnResume: 'Resume Boost',
-    maintSec: 'Maintenance',
+    quickCtrlTitle: 'Quick Controls',
+    quickCtrlSub: '1-tap · instant apply',
+    btnKick: 'Boost Kick',
+    kicking: 'Re-negotiating…',
+    kickedOk: 'Fast charge engaged!',
+    kickedSlow5v: 'Port reset done — adapter/cable still at 5V',
+    kickedIdle: 'Charger unplugged',
+    kickFail: 'Kick failed: {e}',
+    btnPauseShort: 'Pause',
+    btnResumeShort: 'Resume',
+    btnShortcutCreate: 'Add Shortcut',
+    btnShortcutRemove: 'Remove Icon',
+    shortcutBusy: 'Working…',
+    shortcutCreated: 'Charge Boost icon created! On first launch, grant Root to Charge Boost in KernelSU → Superuser',
+    shortcutRemoved: 'Removed Charge Boost shortcut icon',
+    shortcutFail: 'Shortcut error: {e}',
+    askShortcutRemove: 'Remove the "Charge Boost" launcher shortcut icon from App Drawer and Home Screen?',
+    foldDevTitle: 'Device & DT Specs',
+    foldMaintSub: 'Restore · Logs · CPU',
+    maintSec: 'Maintenance & Diagnostics',
     restoreDesc: 'Restore Stock: clears all overrides and switches to Stock profile (stays inactive after reboot). <b>Keeps config and module installed.</b><br>Unlike Pause Boost, re-enabling boost requires selecting a profile again.',
     btnRestore: 'Restore Stock',
     recLogTitle: 'Record Runtime Log',
-    recLogSub: 'Writes to /data/adb, auto-rotates at 256KB',
+    recLogSub: 'Writes to /data/adb/z10chargeboost, auto-rotates at 256KB',
     off: 'Off',
     on: 'On',
     btnLogDump: 'Export Debug Bundle',
@@ -2986,6 +3132,10 @@ var I18N = {
     errBadJson: 'Invalid JSON response ({len} bytes)\n\nFirst 80 chars: {head}\n\nVersion mismatch between module script and WebUI.',
     pauseCurOn: '<b style="color:var(--warn,#d97706)">Status: Temporarily Paused</b><br>Overrides cleared; charging handled by system.',
     pauseCurActive: '<b style="color:var(--ok,#30a46c)">Status: Boost Active</b>',
+    pauseCurSlow5v: '<b style="color:var(--warn,#d97706)">Status: Slow 5V Charging</b><br>Tap "Boost Kick" to re-negotiate without replugging.',
+    pauseCurIdle: '<b style="color:var(--t2,#888)">Status: Idle</b> (unplugged)',
+    pauseCurStock: '<b style="color:var(--t2,#888)">Status: Stock Mode</b> (boost off)',
+    pauseCurStandby: '<b style="color:var(--warn,#d97706)">Status: Standing By</b> (see note above)',
     pauseDaemonOff: '<br>(Daemon not running; tap "Resume Boost" to restart)',
     askPauseMsg: 'Temporarily pause boost?\n\n- Clears all overrides while keeping config across reboots\n- Tap "Resume Boost" later to re-enable\n\nIdeal for slow or car chargers.',
     pausing: 'Pausing...',
@@ -3046,6 +3196,8 @@ function trBackend(s){
     'Discharging': 'Đang xả',
     'Full': 'Đầy',
     'Not charging': 'Không sạc',
+    'Temporarily paused by user': 'Đã tạm ngưng bởi người dùng',
+    'Slow 5V charging (fast-charge protocol inactive); tap Boost Kick to re-negotiate': 'Đang sạc chậm 5V (chưa kích hoạt sạc nhanh); bấm "Kích sạc nhanh" để thương lượng lại',
     'Stock profile: module stopped, charging managed by system.': 'Cấu hình Nguyên bản: module đã dừng, hệ thống tự quản lý sạc.'
   };
   if (exact[s]) return exact[s];
@@ -3958,10 +4110,8 @@ function renderVoter(d){
 }
 
 function syncPresetHighlight(val){
-  var box = $('powerPresets');
-  if (!box) return;
   var n = Number(val);
-  var btns = box.querySelectorAll('.preset-btn');
+  var btns = document.querySelectorAll('.preset-btn');
   for (var i = 0; i < btns.length; i++){
     var ma = Number(btns[i].getAttribute('data-ma'));
     setElClass(btns[i], 'preset-btn' + (n > 0 && ma === n ? ' on' : ''));
@@ -3969,10 +4119,11 @@ function syncPresetHighlight(val){
 }
 
 function setPresetsDisabled(dis){
-  var box = $('powerPresets');
-  if (!box) return;
-  box.className = 'preset-grid' + (dis ? ' vot-disabled' : '');
-  var btns = box.querySelectorAll('.preset-btn');
+  var boxes = document.querySelectorAll('.preset-grid');
+  for (var b = 0; b < boxes.length; b++){
+    boxes[b].className = 'preset-grid' + (dis ? ' vot-disabled' : '');
+  }
+  var btns = document.querySelectorAll('.preset-btn');
   for (var i = 0; i < btns.length; i++){
     btns[i].disabled = !!dis;
   }
@@ -4399,7 +4550,7 @@ function runJobs(jobs, btn, label, onDone){
   for (var i = 0; i < jobs.length; i++){
     parts.push(jobs[i][0] + ' ' + jobs[i][1]);
   }
-  var cmd = 'sh "' + BIN + '" setcal ' + parts.join(' ');
+  var cmd = SH_BIN + ' "' + BIN + '" setcal ' + parts.join(' ');
 
   exec(cmd, 15000).then(function(r){
     var out = (r.stdout || '').trim();
@@ -4426,16 +4577,14 @@ function runJobs(jobs, btn, label, onDone){
 //   但紧接着的常规轮询会读回守护的旧快照，界面就会"跳回旧值再跳回来"，
 //   用户以为没保存成功。这里在守护跑完一轮后再强制刷新一次，抹平这个抖动。
 function afterSave(){
-  // ① 立刻现场直读：配置文件是权威来源，守护快照还没跟上
-  STATE.forceLive = true;
+  // v3581: backend already atomically updated status.json before returning,
+  // so reading cache is instant (~20ms) with zero redundant getjson fork.
   STATE.lastCal = null;
   tick();
-  //    这里【不再】forceLive —— 现场直读要拉起 root shell（2~5s），
-  //    每次保存都付两次会让"保存后"明显发顿，而此刻缓存已经是对的。
   setTimeout(function(){
     STATE.lastCal = null;
     tick();
-  }, 2500);
+  }, 1500);
 }
 
 // ---- 通用"数值输入 + 开关"渲染 ----
@@ -5235,7 +5384,7 @@ function fetchData(onStale){
       //   放到 15 秒，足够覆盖冷缓存最坏情况。
       // ★ v3542：再提到 20 秒。本机实测冷缓存最坏 5293ms，慢机上可能翻倍，
       //   15 秒余量不够厚。超时本身已改成分类文案，不会再是"无输出: timeout"。
-      return exec("sh " + BIN + " getjson", 20000).then(function(r0){
+      return exec(SH_BIN + " " + BIN + " getjson", 20000).then(function(r0){
       var j0 = parseJsonOut(r0.stdout);
       if (j0){ j0._src = 'live'; return j0; }
       return fetchData(onStale);      // 直读失败 -> 退回常规路径
@@ -5286,7 +5435,7 @@ function fetchData(onStale){
     //   【为什么改】原来所有失败都抛同一个 "无输出: timeout"，
     //   用户看到完全不知道发生了什么 —— 是模块没装好？是脚本崩了？
     //   还是单纯机器慢？这三种的处理方式完全不同，必须区分开说。
-    return exec("sh " + BIN + " getjson", 20000).then(function(r2){
+    return exec(SH_BIN + " " + BIN + " getjson", 20000).then(function(r2){
       var j2 = parseJsonOut(r2.stdout);
       if (!j2){
         var _err = (r2.stderr || '').trim();
@@ -5315,55 +5464,156 @@ function fetchData(onStale){
 // ---- Pause status indicator ----
 function renderPause(d){
   var el = $('pauseStat');
-  if (!el) return;
   var paused = !!(d && d.paused);
-  var html;
-  if (paused){
-    html = tr('pauseCurOn');
-  } else {
-    html = tr('pauseCurActive');
-    if (d && d.running === false){
-      html += tr('pauseDaemonOff');
+  if (el){
+    var html;
+    var isCharging = !!(d && d.online !== null && d.online !== undefined && Number(d.online) > 0);
+    var isFast = !!(d && (d.fastChg === true || (d.chgV !== null && d.chgV !== undefined && Number(d.chgV) >= 7500)));
+    if (paused){
+      html = tr('pauseCurOn');
+    } else if (d && Number(d.active) === 3){
+      html = tr('pauseCurStock');
+    } else if (!isCharging){
+      html = tr('pauseCurIdle');
+      if (d && d.running === false) html += tr('pauseDaemonOff');
+    } else if (!isFast){
+      html = tr('pauseCurSlow5v');
+      if (d && d.running === false) html += tr('pauseDaemonOff');
+    } else if (d && d.intervening === false){
+      html = tr('pauseCurStandby');
+      if (d && d.running === false) html += tr('pauseDaemonOff');
+    } else {
+      html = tr('pauseCurActive');
+      if (d && d.running === false){
+        html += tr('pauseDaemonOff');
+      }
     }
+    if (el.innerHTML !== html) el.innerHTML = html;
   }
-  if (el.innerHTML !== html) el.innerHTML = html;
+  var pt = $('btnPauseToggle'), pl = $('pauseToggleLbl');
+  if (pt && pl){
+    setElClass(pt, 'qa-btn' + (paused ? ' warn' : ''));
+    setText('pauseToggleLbl', paused ? tr('btnResumeShort') : tr('btnPauseShort'));
+  }
+  var scBtn = $('btnShortcut'), scLbl = $('shortcutLbl');
+  if (scBtn && scLbl && d && d.shortcut !== undefined){
+    var hasSc = !!d.shortcut;
+    setElClass(scBtn, 'qa-btn' + (hasSc ? ' ok' : ''));
+    setText('shortcutLbl', hasSc ? tr('btnShortcutRemove') : tr('btnShortcutCreate'));
+  }
+}
+
+function doPauseToggle(){
+  if (STATE.data && STATE.data.paused){
+    doResume();
+  } else {
+    doPause();
+  }
 }
 
 function doPause(){
-  askConfirm(tr('askPauseMsg'),
-    function(){
-      var btn = $('btnPause');
-      btn.disabled = true; btn.textContent = tr('pausing');
-      exec("sh " + BIN + " pause", 20000).then(function(r){
-        btn.disabled = false; btn.textContent = tr('btnPause');
-        if (r.code === 0){
-          toast(tr('pausedToast'), 'ok');
-          afterSave();
-        } else {
-          toast(tr('pauseFail', {e: ((r.stderr || r.stdout || '').trim() || ('code ' + r.code))}), 'hot');
-        }
-      }, function(){
-        btn.disabled = false; btn.textContent = tr('btnPause');
-        toast(tr('pauseCommErr'), 'hot');
-      });
-    }, { ok: tr('pauseBtnOk'), cancel: tr('cancel') });
+  var pt = $('btnPauseToggle');
+  if (pt) pt.disabled = true;
+  setText('pauseToggleLbl', tr('pausing'));
+  exec(SH_BIN + " " + BIN + " pause", 15000).then(function(r){
+    if (pt) pt.disabled = false;
+    if (r.code === 0){
+      if (STATE.data) STATE.data.paused = true;
+      renderPause(STATE.data);
+      toast(tr('pausedToast'), 'ok');
+      afterSave();
+    } else {
+      renderPause(STATE.data);
+      toast(tr('pauseFail', {e: ((r.stderr || r.stdout || '').trim() || ('code ' + r.code))}), 'hot');
+    }
+  }, function(){
+    if (pt) pt.disabled = false;
+    renderPause(STATE.data);
+    toast(tr('pauseCommErr'), 'hot');
+  });
 }
 
 function doResume(){
-  var btn = $('btnResume');
-  btn.disabled = true; btn.textContent = tr('resuming');
-  exec("sh " + BIN + " resume", 20000).then(function(r){
-    btn.disabled = false; btn.textContent = tr('btnResume');
+  var pt = $('btnPauseToggle');
+  if (pt) pt.disabled = true;
+  setText('pauseToggleLbl', tr('resuming'));
+  exec(SH_BIN + " " + BIN + " resume", 15000).then(function(r){
+    if (pt) pt.disabled = false;
     if (r.code === 0){
+      if (STATE.data) STATE.data.paused = false;
+      renderPause(STATE.data);
       toast(tr('resumedToast'), 'ok');
       afterSave();
     } else {
+      renderPause(STATE.data);
       toast(tr('resumeFail', {e: ((r.stderr || r.stdout || '').trim() || ('code ' + r.code))}), 'hot');
     }
   }, function(){
-    btn.disabled = false; btn.textContent = tr('btnResume');
+    if (pt) pt.disabled = false;
+    renderPause(STATE.data);
     toast(tr('resumeCommErr'), 'hot');
   });
+}
+
+function doKick(){
+  var btn = $('btnKick');
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  var sp = btn.querySelector('span');
+  if (sp) sp.textContent = tr('kicking');
+  exec(SH_BIN + " " + BIN + " kick", 24000).then(function(r){
+    btn.disabled = false;
+    if (sp) sp.textContent = tr('btnKick');
+    var out = (r.stdout || '').trim();
+    if (r.code === 0 && out.indexOf('OK') === 0){
+      if (out.indexOf('idle') >= 0){
+        toast(tr('kickedIdle'), 'ok');
+      } else if (out.indexOf('slow5v') >= 0){
+        toast(tr('kickedSlow5v'), 'warn');
+      } else {
+        toast(tr('kickedOk'), 'ok');
+      }
+      afterSave();
+    } else {
+      toast(tr('kickFail', {e: (r.stderr || out || ('code ' + r.code))}), 'hot');
+    }
+  }, function(e){
+    btn.disabled = false;
+    if (sp) sp.textContent = tr('btnKick');
+    toast(tr('kickFail', {e: (e && e.message ? e.message : e)}), 'hot');
+  });
+}
+
+function doShortcut(){
+  var hasSc = !!(STATE.data && STATE.data.shortcut);
+  var runAct = function(act){
+    var btn = $('btnShortcut');
+    if (btn) btn.disabled = true;
+    setText('shortcutLbl', tr('shortcutBusy'));
+    exec(SH_BIN + " " + BIN + " shortcut " + act, 20000).then(function(r){
+      if (btn) btn.disabled = false;
+      var out = (r.stdout || '').trim();
+      if (r.code === 0 && out.indexOf('OK') === 0){
+        if (STATE.data) STATE.data.shortcut = (act === 'create');
+        renderPause(STATE.data);
+        toast(act === 'create' ? tr('shortcutCreated') : tr('shortcutRemoved'), 'ok');
+        afterSave();
+      } else {
+        renderPause(STATE.data);
+        toast(tr('shortcutFail', {e: (r.stderr || out || ('code ' + r.code))}), 'hot');
+      }
+    }, function(e){
+      if (btn) btn.disabled = false;
+      renderPause(STATE.data);
+      toast(tr('shortcutFail', {e: (e && e.message ? e.message : e)}), 'hot');
+    });
+  };
+  if (hasSc){
+    askConfirm(tr('askShortcutRemove'), function(){ runAct('remove'); },
+      { ok: tr('btnShortcutRemove'), cancel: tr('cancel'), danger: true });
+  } else {
+    runAct('create');
+  }
 }
 
 // 把一份快照完整画到界面上。
@@ -5625,7 +5875,7 @@ function doSwitchProfile(a){
   setActiveTab(a);
   toast(tr('switching'));
 
-  exec("sh " + BIN + " profile write " + a, 20000).then(function(r){
+  exec(SH_BIN + " " + BIN + " profile write " + a, 15000).then(function(r){
     var out = (r.stdout || '').trim();
     // Success contract: vfcs_boost prints "Switched to: ..."
     var okFlag = (r.code === 0) && (out.indexOf('Switched to:') >= 0);
@@ -5642,7 +5892,7 @@ function doSwitchProfile(a){
 
     if (a === 3){
       STATE.pinActive = 3;
-      STATE.pinUntil = Date.now() + 8000;
+      STATE.pinUntil = Date.now() + 6000;
       setActiveTab(3);
       if (STATE.data){
         STATE.data.active = 3;
@@ -5650,18 +5900,22 @@ function doSwitchProfile(a){
         STATE.data.paused = false;
         STATE.data.intervening = false;
         STATE.data.whyInactive = tr('stockWhyInactive');
+        renderAll(STATE.data);
       }
-      STATE.forceLive = true;
       STATE.lastCal = null;
       tick();
       return;
     }
 
-    STATE.forceLive = true;
+    if (STATE.data){
+      STATE.data.active = a;
+      STATE.data.running = true;
+      renderTabs(STATE.data);
+    }
     STATE.lastCal = null;
     tick();
 
-    setTimeout(function(){ STATE.lastCal = null; tick(); }, 2500);
+    setTimeout(function(){ STATE.lastCal = null; tick(); }, 1500);
   }).catch(function(e){
     if (STATE.data) setActiveTab(STATE.data.active);
     toast(tr('switchFail', {e: (e && e.message ? e.message : e)}), 'err');
@@ -5886,8 +6140,8 @@ function bind(){
   //   首帧的 composition 事件会漏接。
   bindImeGuard();
 
-  // 档位切换：三个 tab
-  var tabs = document.querySelectorAll('#gearSeg .tab');
+  // 档位切换：同步绑定首页 + 充电页所有 .tab
+  var tabs = document.querySelectorAll('#gearSeg .tab, #homeGearSeg .tab');
   for (var i = 0; i < tabs.length; i++){
     tabs[i].addEventListener('click', function(){
       switchProfile(parseInt(this.getAttribute('data-a'), 10));
@@ -5923,7 +6177,7 @@ function bind(){
   }
   $('btnVotSave').addEventListener('click', doSaveVoter);
 
-  var pBtns = document.querySelectorAll('#powerPresets .preset-btn');
+  var pBtns = document.querySelectorAll('#powerPresets .preset-btn, #homePresets .preset-btn');
   for (i = 0; i < pBtns.length; i++){
     pBtns[i].addEventListener('click', function(){
       var w = parseInt(this.getAttribute('data-w'), 10);
@@ -5982,8 +6236,11 @@ function bind(){
   $('btnRestore').addEventListener('click', doRestore);
   $('btnLogDump').addEventListener('click', doLogDump);
   $('btnHealth').addEventListener('click', doHealth);
-  $('btnPause').addEventListener('click', doPause);
-  $('btnResume').addEventListener('click', doResume);
+  if ($('btnPauseToggle')) $('btnPauseToggle').addEventListener('click', doPauseToggle);
+  if ($('btnKick')) $('btnKick').addEventListener('click', doKick);
+  if ($('btnShortcut')) $('btnShortcut').addEventListener('click', doShortcut);
+  if ($('btnPause')) $('btnPause').addEventListener('click', doPause);
+  if ($('btnResume')) $('btnResume').addEventListener('click', doResume);
 }
 
 function boot(){
@@ -6002,18 +6259,6 @@ function boot(){
   //   （充电时 shell 启动变慢会自动放宽到 3~5 秒，防止界面卡顿）
   STATE.cost = 2000;
   restartPoll(STATE.cost);
-
-  // ★ 界面切到后台就停掉轮询：既省电，也避免后台无谓的 root shell
-  //   抢占充电时的 CPU（那正是"偶尔卡一下"的来源之一）。
-  //   回到前台立刻补一次刷新，不必等下一个周期。
-  document.addEventListener('visibilitychange', function(){
-    if (document.hidden){
-      if (STATE.pollTimer){ clearInterval(STATE.pollTimer); STATE.pollTimer = null; }
-    } else {
-      tick();
-      restartPoll(STATE.cost);
-    }
-  });
 }
 
 if (document.readyState === 'loading'){

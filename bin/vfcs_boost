@@ -18,22 +18,24 @@
 #
 NODE="/sys/class/vfcs_class/fchg_fcc_ma"
 umask 022
-LOG="/data/adb/v2507a_charge_boost.log"
-PIDFILE="/data/adb/v2507a_charge_boost.pid"
-PROFILE_FILE="/data/adb/v2507a_charge_boost.profile"
+DATA_DIR="/data/adb/z10chargeboost"
+[ -d "$DATA_DIR" ] || mkdir -p "$DATA_DIR" 2>/dev/null
+LOG="$DATA_DIR/v2507a_charge_boost.log"
+PIDFILE="$DATA_DIR/v2507a_charge_boost.pid"
+PROFILE_FILE="$DATA_DIR/v2507a_charge_boost.profile"
 
-VOT_ORIG="/data/adb/v2507a_charge_boost.vot_orig"
+VOT_ORIG="$DATA_DIR/v2507a_charge_boost.vot_orig"
 
-LOCKDIR="/data/adb/v2507a_charge_boost.lock"
+LOCKDIR="$DATA_DIR/v2507a_charge_boost.lock"
 
-CACHE_FILE="/data/adb/v2507a_charge_boost.status.json"
+CACHE_FILE="$DATA_DIR/v2507a_charge_boost.status.json"
 CACHE_TMP="$CACHE_FILE.tmp"
 
 # 「临时解除加速」标记（照 120w 模块的 paused 机制）。
 #   存在 = 临时停手：守护把干预全部撤掉后空转（不退出、不写任何节点），
 #   拔掉标记即立刻恢复。跨重启有效 —— service.sh / 看门狗都会尊重它。
 #   与"恢复原厂"的区别：恢复原厂写 ACTIVE=3，是彻底停手且不再自动回来。
-PAUSE_FLAG="/data/adb/v2507a_charge_boost.paused"
+PAUSE_FLAG="$DATA_DIR/v2507a_charge_boost.paused"
 
 # ---------------- 参数 ----------------
 TEMP_MIN=150
@@ -387,7 +389,7 @@ restore_ma() {
 	echo "$cap"
 }
 
-ORIG_FILE="/data/adb/v2507a_charge_boost.orig"
+ORIG_FILE="$DATA_DIR/v2507a_charge_boost.orig"
 
 DT_BASE=""
 
@@ -424,26 +426,45 @@ INTERVAL=2
 #                 用户要求 10s → 20s。经过 v3568 的零 fork 改造后，
 #                 每轮只有 1 次内建 read + 1 次 sleep，
 #                 单轮成本约 31ms（sleep 的 fork+exec），20s 折合 0.155%。
-INTERVAL_IDLE=20
-# ★ v3572：status.json 缓存刷新间隔（单位：主循环轮数）
-#   插电时 INTERVAL=2 秒，CACHE_EVERY=5 即 10 秒一次。
-#   原来是 1（每轮），单 emit_json 就要 1160ms，
-#   是插电时 43% CPU 的主要来源。
-CACHE_EVERY=5
+INTERVAL=2
+INTERVAL_FAST=1
+INTERVAL_IDLE=3
+INTERVAL_IDLE_WAIT=4
+CACHE_EVERY=2
 CACHE_TICK=0
-INTERVAL_DEEP=20
+INTERVAL_DEEP=3
+RC8_STREAK=0
+RC4_ONLINE_STREAK=0
 
 # ★ 返回当前应该睡多久（写全局变量，零 fork）
 SLEEP_NOW=2
 interval_now() {
 	case "$1" in
-		4|5) SLEEP_NOW="$INTERVAL_IDLE" ;;   # Unplugged / SOC out of range
-		*)   SLEEP_NOW="$INTERVAL" ;;
+		8)
+			if [ "${RC8_STREAK:-0}" -lt 12 ]; then
+				SLEEP_NOW="$INTERVAL_FAST"      # Fast-charge handshake waiting (first ~12s -> 1s)
+			else
+				SLEEP_NOW="$INTERVAL_IDLE_WAIT" # Plain 5V USB steady wait -> 4s backoff
+			fi
+			;;
+		4)
+			if [ "$ONLINE_FAST" = "1" ]; then
+				if [ "${RC4_ONLINE_STREAK:-0}" -lt 10 ]; then
+					SLEEP_NOW="$INTERVAL_FAST"
+				else
+					SLEEP_NOW="$INTERVAL_IDLE_WAIT"
+				fi
+			else
+				SLEEP_NOW="$INTERVAL_IDLE"      # Truly unplugged -> 3s watch
+			fi
+			;;
+		5) SLEEP_NOW="$INTERVAL_IDLE" ;;        # SOC out of range
+		*) SLEEP_NOW="$INTERVAL" ;;
 	esac
 	return 0
 }
-STABLE_N=2
-CHG_CONFIRM=3
+STABLE_N=1
+CHG_CONFIRM=1
 IBAT_MIN=300000
 # v3.5.11：电流读数绝对上限（µA）。任何单位解释下都不可能超过 6A
 # （覆盖到 6.5A 的私有协议机型），用于消解 mA/µA 的歧义区。
@@ -543,9 +564,10 @@ log() {
 
 	# ---- v3.5.11：日志轮转 ----
 	#   旧版只有 >> 追加，守护每 2 秒最多写一行，长期不卸载的话
-	#   /data/adb 下的日志会无上限增长（用户往往几个月才卸一次）。
+	#   /data/adb/z10chargeboost 下的日志会无上限增长（用户往往几个月才卸一次）。
 	#   这里做最轻量的一次性轮转：超 256KB 就把当前文件挪成 .1。
 	#   只保留一份，不做按天分桶 —— 那需要外部命令，代价不值当。
+	[ -d "$DATA_DIR" ] || mkdir -p "$DATA_DIR" 2>/dev/null
 	if [ "$LOG_SZ_CHECKED" != "1" ]; then
 		LOG_SZ_CHECKED=1
 		# ★ v3515：文件不存在时 `wc -c < "$LOG"` 会往 stderr 吐
@@ -564,7 +586,7 @@ log() {
 			unset _sz
 		fi
 	fi
-	# ★ 调试版：/data/adb 下若因权限或首次运行尚无写权限，
+	# ★ 调试版：/data/adb/z10chargeboost 下若因权限或首次运行尚无写权限，
 	#   `>> "$LOG"` 会把 "can't open ...: No such file or directory"
 	#   打到 stderr —— 在 debugdump 里会插进输出中间，很碍眼。
 	#   这里补 2>/dev/null 静默掉，日志本身该写还是写。
@@ -774,7 +796,8 @@ read_temp_batt() {
 		/sys/class/power_supply/battery/temperature \
 		/sys/class/power_supply/bq_bms/temp
 	do
-		v=$(cat "$f" 2>/dev/null)
+		[ -r "$f" ] || continue
+		v=""; read -r v < "$f" 2>/dev/null
 		r=$(_norm_temp "$v")
 		[ -n "$r" ] && { echo "$r"; return; }
 	done
@@ -877,7 +900,8 @@ read_ibat() {
 		/sys/class/power_supply/battery/current_now \
 		/sys/class/power_supply/bms/current_now
 	do
-		v=$(cat "$f" 2>/dev/null)
+		[ -r "$f" ] || continue
+		v=""; read -r v < "$f" 2>/dev/null
 		case "$v" in
 			''|*[!0-9-]*) continue ;;
 		esac
@@ -1034,6 +1058,13 @@ probe_fast() {
 			"Not charging") _found=1; PF_ONLINE=0 ;;
 		esac
 	fi
+	if [ "$PF_ONLINE" != "1" ] && [ -r /sys/class/cms_class/chg_voltage ]; then
+		_v=""; read -r _v < /sys/class/cms_class/chg_voltage 2>/dev/null
+		case "$_v" in
+			''|*[!0-9]*) ;;
+			*) [ "$_v" -ge 4000 ] && { _found=1; PF_ONLINE=1; } ;;
+		esac
+	fi
 	# ★★ v3573-fix：保留原版的【三态】语义 ★★
 	#   原版 read_charger_online 返回值有三种：1 / 0 / ""（节点都读不到）。
 	#   不能把 "" 归成 0！do_once 里是这样用的：
@@ -1131,12 +1162,28 @@ read_charger_online() {
 #     与 read_charger_online 最后的兜底判定用的是同一个节点，不会误判。
 ONLINE_FAST=0
 read_online_fast() {
-	local _s=""
+	local _s="" _v=""
 	read -r _s < /sys/class/power_supply/battery/status 2>/dev/null
 	case "$_s" in
-		Charging|Full) ONLINE_FAST=1 ;;
-		*)             ONLINE_FAST=0 ;;
+		Charging|Full) ONLINE_FAST=1; return 0 ;;
 	esac
+	for _s in \
+		/sys/class/power_supply/usb/online \
+		/sys/class/power_supply/ac/online \
+		/sys/class/power_supply/wireless/online
+	do
+		[ -r "$_s" ] || continue
+		_v=""; read -r _v < "$_s" 2>/dev/null
+		[ "$_v" = "1" ] && { ONLINE_FAST=1; return 0; }
+	done
+	if [ -r /sys/class/cms_class/chg_voltage ]; then
+		_v=""; read -r _v < /sys/class/cms_class/chg_voltage 2>/dev/null
+		case "$_v" in
+			''|*[!0-9]*) ;;
+			*) [ "$_v" -ge 4000 ] && { ONLINE_FAST=1; return 0; } ;;
+		esac
+	fi
+	ONLINE_FAST=0
 	return 0
 }
 
@@ -1146,7 +1193,7 @@ read_online_fast() {
 #   旧版 rc=8 完全不入日志，用户看到的是"这次什么记录都没有"。
 PROTO_UV_LAST=""
 
-HIGHV_FLAG_FILE="/data/adb/v2507a_charge_boost.highv"
+HIGHV_FLAG_FILE="$DATA_DIR/v2507a_charge_boost.highv"
 HIGHV_SEEN=""
 if [ -f "$HIGHV_FLAG_FILE" ]; then
 	_v=$(cat "$HIGHV_FLAG_FILE" 2>/dev/null)
@@ -1157,41 +1204,34 @@ if [ -f "$HIGHV_FLAG_FILE" ]; then
 	unset _v
 fi
 
-_proto_supply_uv() {
+_proto_supply_uv_fast() {
 	local p v
-	# ★ V2352A 本机适配：候选顺序重排 + 值域护栏。
-	#   本机实测：/sys/class/power_supply/battery/charger_voltage = 5
-	#            /sys/class/power_supply/battery/chg_voltage     = 5
-	#   这两个节点在本机【不是电压】，而是"当前充电协议编号/档位枚举"
-	#   （5 = 某个协议态）。原实现把它读成 5V → 乘 1000 → 判成 5000000µV
-	#   → protocol_ready 的"已建立工作电压"判定被这个假 5V 打动，
-	#   协议门禁在根本没协商好的时候就放行，注入于是抢跑。
-	#   本机真正可靠的电压来源：
-	#     /sys/class/power_supply/usb/voltage_now = 9194000（µV，实测）
-	#   所以把 usb/voltage_now 提到最前，并对「只有个位数」的值直接判空。
+	PROTO_UV_LAST=""
 	for p in \
 		/sys/class/power_supply/usb/voltage_now \
 		/sys/class/power_supply/battery/charger_voltage \
 		/sys/class/power_supply/battery/chg_voltage \
 		/sys/class/cms_class/chg_voltage
 	do
-		[ -e "$p" ] || continue
-		v=$(cat "$p" 2>/dev/null)
+		[ -r "$p" ] || continue
+		v=""; read -r v < "$p" 2>/dev/null
 		case "$v" in
 			''|*[!0-9]*) continue ;;
 		esac
 		[ "$v" -gt 0 ] || continue
-
-		# 值域护栏：个位数/两位数必然是枚举值，不是电压（mV 也不会这么小）
 		[ "$v" -lt 1000 ] && continue
-
 		if [ "$v" -lt 100000 ]; then
 			v=$((v * 1000))
 		fi
-		echo "$v"
-		return
+		PROTO_UV_LAST="$v"
+		return 0
 	done
-	echo ""
+	return 1
+}
+
+_proto_supply_uv() {
+	_proto_supply_uv_fast
+	echo "$PROTO_UV_LAST"
 }
 
 _proto_usb_uv() {
@@ -1347,6 +1387,8 @@ session_reset() {
 	HIGHV_SEEN=""
 	PROTO_NODE_MISSING=""
 	PROTO_WARNED=""
+	RC8_STREAK=0
+	RC4_ONLINE_STREAK=0
 
 	# ---- 温度状态机：让本轮按【当前温度】重新评估 ----
 	#   清空档位与历史队列；下一轮 do_once 会重新 push 实时温度。
@@ -1363,47 +1405,31 @@ session_reset() {
 }
 
 protocol_ready() {
-	# ------------------------------------------------------------
-
+	# Zero-fork fast-charge protocol gate
 	local uv
-
-	uv=$(_proto_supply_uv)
-
-	PROTO_UV_LAST="$uv"
+	_proto_supply_uv_fast
+	uv="$PROTO_UV_LAST"
 	if [ -n "$uv" ]; then
-
+		PROTO_NODE_MISSING=0
 		if [ "$uv" -ge 12000000 ]; then
 			HIGHV_SEEN=1
-
 			[ -n "$HIGHV_FLAG_FILE" ] && \
-				printf '1' > "$HIGHV_FLAG_FILE" 2>/dev/null
+				echo 1 > "$HIGHV_FLAG_FILE" 2>/dev/null
 			return 0
 		fi
-
-		if [ "$uv" -ge 8000000 ] && [ "$HIGHV_SEEN" != "1" ]; then
-			return 0
+		# 7.5V+ covers 1-cell 2:1 direct charge (VFCP/UFCS/PPS) even at low SOC,
+		# while cleanly rejecting 5V USB / 5V DCP slow charging (4.3V-5.4V).
+		if [ "$uv" -ge 7500000 ]; then
+			if [ "$HIGHV_SEEN" != "1" ] || [ "$DEV_CLASS" = "mtk" ] || [ "${CELLS_CACHE:-1}" = "1" ]; then
+				return 0
+			fi
 		fi
+		# VBUS is readable and < 7.5V -> slow 5V charging (do not trust debug_main_sm or stale fastchg_is_ok)
+		return 1
 	fi
 
-	# ★ V2507A (MT6991 / vfcs-core.ko) 原生协议门禁：
-	#   1. debug_chg_protocol_support 为调试屏蔽掩码，常态为 0x0；
-	#   2. chg_protocol_support 为静态 DT 能力位掩码（常态 0x3f，5V USB 也是 0x3f）；
-	#   3. 优先读 vfcs_class/debug_main_sm：仅真快充协议（VFCP/UFCS/PPS/PD/QC/WLS_FCHG）
-	#      视为就绪；INIT/IDLE/CHG（5V 普充）不放行，避免 5V 模式下每 2 秒反复注入/交回。
-	local _fok="" _sm="" _has_dyn=0
-	if [ -r /sys/class/vfcs_class/debug_main_sm ]; then
-		_has_dyn=1
-		PROTO_NODE_MISSING=0
-		_sm=$(cat /sys/class/vfcs_class/debug_main_sm 2>/dev/null)
-		_sm=$(printf '%s' "$_sm" | tr -d '\r\n')
-		if [ -n "$_sm" ]; then
-			case "$_sm" in
-				*VFCP*|*UFCS*|*PPS*|*PD*|*QC*|*WLS_FCHG*) return 0 ;;
-				*INIT*|*IDLE*|*CHG*|'main_sm:0'|'main_sm:6'|'0') return 1 ;;
-				*) return 0 ;;
-			esac
-		fi
-	fi
+	# Fallback only when VBUS voltage node is completely unreadable
+	local _fok="" _has_dyn=0
 	if [ -r /sys/class/cms_class/fastchg_is_ok ]; then
 		_has_dyn=1
 		PROTO_NODE_MISSING=0
@@ -1416,12 +1442,12 @@ protocol_ready() {
 	for _pf in /sys/class/vfcs_class/debug_chg_protocol_support \
 	           /sys/class/vfcs_class/chg_protocol_support \
 	           /sys/class/cms_class/chg_protocol_support; do
-		ps=$(cat "$_pf" 2>/dev/null)
+		[ -r "$_pf" ] || continue
+		ps=""; read -r ps < "$_pf" 2>/dev/null
 		case "$ps" in
 			''|*[!0-9a-fA-FxX]*) continue ;;
 		esac
 		PROTO_NODE_MISSING=0
-		ps=$(printf '%s' "$ps" | tr -d ' \t\r\n')
 		case "$ps" in
 			0x*) ps=${ps#0x} ;;
 			0X*) ps=${ps#0X} ;;
@@ -1432,18 +1458,6 @@ protocol_ready() {
 		esac
 	done
 	[ "$PROTO_NODE_MISSING" = "0" ] || PROTO_NODE_MISSING=1
-
-	case "$uv" in
-		''|*[!0-9]*) : ;;
-		*)
-			[ "$uv" -ge 5000000 ] || return 1
-			[ "$PROTO_WARNED" = "1" ] || {
-				PROTO_WARNED=1
-				log "Info: no dynamic protocol node; falling back to VBUS >= 5V gate"
-			}
-			return 0
-			;;
-	esac
 
 	return 1
 }
@@ -2552,7 +2566,7 @@ VOT_SEL_LOGGED=0
 #     写 `votset auto` 清除、回到上面的默认两路。
 #   用途：先用 votdiag 看清本机哪个目标「真的有人在投票」，
 #   若确认默认两路是死通道，再手动钉一个 —— 由你决定，不自动切换。
-VOT_PIN_FILE="/data/adb/v2507a_charge_boost.vot_target"
+VOT_PIN_FILE="$DATA_DIR/v2507a_charge_boost.vot_target"
 
 VOTE_IBAT=$IBAT_DEFAULT
 VOTE_T1=460
@@ -2594,8 +2608,9 @@ VOTE_PCT_FLOOR=63
 VOTE_FLOOR_MIN=1000
 
 _vot_mark_session() {
-	VOT_ORIG_MARK="/data/adb/v2507a_charge_boost.vot_session"
+	VOT_ORIG_MARK="$DATA_DIR/v2507a_charge_boost.vot_session"
 	[ -f "$VOT_ORIG_MARK" ] && return 0
+	[ -d "$DATA_DIR" ] || mkdir -p "$DATA_DIR" 2>/dev/null
 	local _bid
 	_bid=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)
 	{
@@ -3186,8 +3201,9 @@ profile_fingerprint_fast() {
 #   改成：daemon 每轮用内建重定向 touch 一个空文件，看门狗只看它的 mtime
 #   是否比本轮开始时的标记新。整个过程零 fork。
 #   注意用内建 `: > file` 而不是 touch 命令，避免多一个子进程。
-HEARTBEAT_FILE=/data/adb/v2507a_charge_boost.beat
+HEARTBEAT_FILE="$DATA_DIR/v2507a_charge_boost.beat"
 beat() {
+	[ -d "$DATA_DIR" ] || mkdir -p "$DATA_DIR" 2>/dev/null
 	: > "$HEARTBEAT_FILE" 2>/dev/null
 	return 0
 }
@@ -3298,6 +3314,33 @@ cg_escape_pid() {
 	return 0
 }
 
+wake_daemon() {
+	local _p=""
+	read -r _p < "$PIDFILE" 2>/dev/null
+	case "$_p" in ''|*[!0-9]*) return 0 ;; esac
+	kill -USR1 "$_p" 2>/dev/null
+	return 0
+}
+
+apply_now_if_charging() {
+	[ -f "$PAUSE_FLAG" ] && return 0
+	[ "$ACTIVE" = "3" ] && return 0
+	read_online_fast
+	[ "$ONLINE_FAST" = "1" ] || return 0
+	do_once >/dev/null 2>&1
+	return 0
+}
+
+_sleep_short() {
+	if command -v usleep >/dev/null 2>&1; then
+		usleep "$1" 2>/dev/null
+	elif [ -x /data/adb/ksu/bin/busybox ]; then
+		/data/adb/ksu/bin/busybox usleep "$1" 2>/dev/null
+	else
+		sleep 1
+	fi
+}
+
 spawn_daemon() {
 	# ============================================================
 	# launch 锁：防"两个调用方同时拉起守护"。
@@ -3318,6 +3361,7 @@ spawn_daemon() {
 			return 0
 		fi
 		rm -rf "$LOCKDIR/launch" 2>/dev/null
+		mkdir -p "$LOCKDIR" 2>/dev/null
 		mkdir "$LOCKDIR/launch" 2>/dev/null
 		echo $$ > "$LOCKDIR/launch/pid" 2>/dev/null
 	fi
@@ -3332,19 +3376,18 @@ spawn_daemon() {
 	esac
 	[ -f "$self" ] || self="$0"
 
+	local _sh="sh"
+	[ -x /data/adb/ksu/bin/busybox ] && _sh="/data/adb/ksu/bin/busybox sh"
 	if command -v setsid >/dev/null 2>&1; then
-		setsid sh "$self" __daemon </dev/null >/dev/null 2>&1 &
+		setsid $_sh "$self" __daemon </dev/null >/dev/null 2>&1 &
 	else
-
-		sh "$self" __daemon </dev/null >/dev/null 2>&1 &
+		$_sh "$self" __daemon </dev/null >/dev/null 2>&1 &
 	fi
 	_sp_pid=$!
 	echo "$_sp_pid" > "$PIDFILE"
 	cg_escape_pid "$_sp_pid"
 
-	sleep 1
-	sweep_instances "$(cat "$PIDFILE" 2>/dev/null)"
-
+	_sleep_short 120000
 	# ---- 退出临界区 ----
 	unlock "$LOCKDIR/launch"
 }
@@ -3364,6 +3407,7 @@ spawn_daemon() {
 #   profile_fingerprint 白名单 + emit_json 输出（见文件头"同步四处"）。
 # ============================================================
 save_profile() {
+	[ -d "$DATA_DIR" ] || mkdir -p "$DATA_DIR" 2>/dev/null
 	local _tmp="${PROFILE_FILE}.tmp.$$"
 
 	{
@@ -3467,25 +3511,20 @@ write_profile() {
 		#   前端下一次轮询（≤2 秒）拿到的就是真值，不再需要等缓存过期。
 		# ============================================================
 		local _ct="${CACHE_FILE}.sw.$$"
-		emit_json > "$_ct" 2>/dev/null
+		EMIT_SKIP_LOAD=1 emit_json > "$_ct" 2>/dev/null
 		[ -s "$_ct" ] && mv -f "$_ct" "$CACHE_FILE" 2>/dev/null || rm -f "$_ct" 2>/dev/null
 	elif daemon_running; then
-
-		# ★ v3533：切到 1/2 档时也立刻刷一次 status.json。
-		#   守护虽在跑，但这一轮 do_once 可能正卡在协议等待里（5~15 秒），
-		#   期间前端读到的 active 还是旧档 —— 界面先显示新档、2 秒后
-		#   又被旧值刷回去，然后再过十几秒才稳定。用户观感就是"弹回"。
-		#   这里由切换命令自己写一次真值，把那段窗口抹掉。
+		apply_now_if_charging
+		wake_daemon
 		local _ct2="${CACHE_FILE}.sw.$$"
-		emit_json > "$_ct2" 2>/dev/null
+		EMIT_SKIP_LOAD=1 emit_json > "$_ct2" 2>/dev/null
 		[ -s "$_ct2" ] && mv -f "$_ct2" "$CACHE_FILE" 2>/dev/null || rm -f "$_ct2" 2>/dev/null
-
 	else
-
 		spawn_daemon
-		# 守护刚拉起，第一轮跑完前 status.json 可能还是旧档，同样补写一次
+		apply_now_if_charging
+		wake_daemon
 		local _ct3="${CACHE_FILE}.sw.$$"
-		emit_json > "$_ct3" 2>/dev/null
+		EMIT_SKIP_LOAD=1 emit_json > "$_ct3" 2>/dev/null
 		[ -s "$_ct3" ] && mv -f "$_ct3" "$CACHE_FILE" 2>/dev/null || rm -f "$_ct3" 2>/dev/null
 	fi
 
@@ -3531,6 +3570,13 @@ do_once() {
 		ST_THERM=""; ST_CAP=""; ST_TMED=""
 		ST_TB=""; ST_TC=""; ST_TB_MED=""; ST_TC_MED=""
 		return 4
+	fi
+
+	# Zero-fork fast-charge protocol short-circuit BEFORE heavy temp/vbat/ibat/power reads.
+	# Prevents 5V PC USB / non-fast adapters from forking sensor helpers every tick.
+	if ! protocol_ready; then
+		ST_CUR=""; ST_GEAR=""
+		return 8
 	fi
 
 
@@ -3606,8 +3652,13 @@ do_once() {
 	fi
 
 	if [ "$absi" -lt "$IBAT_MIN" ]; then
-		CHG_OK_CNT=0
-		return 4
+		local _hv_mv=""
+		read -r _hv_mv < /sys/class/cms_class/chg_voltage 2>/dev/null
+		case "$_hv_mv" in ''|*[!0-9]*) _hv_mv=0 ;; esac
+		if [ "$_hv_mv" -lt 7500 ]; then
+			CHG_OK_CNT=0
+			return 4
+		fi
 	fi
 
 	if [ "$online" != "1" ]; then
@@ -3632,10 +3683,6 @@ do_once() {
 	ST_THERM="$THERM_STATE"
 
 	[ "$THERM_STATE" -eq 4 ] && return 3
-
-	if ! protocol_ready; then
-		return 8
-	fi
 
 	# ---- 计算最终申请值 ----
 	#   1. 按 SOC 查表（骁龙机型此表仅作 voter 注入的基值）
@@ -3765,7 +3812,7 @@ read_input_power() {
 		/sys/class/power_supply/usb/voltage_max
 	do
 		[ -r "$vc" ] || continue
-		vv=$(cat "$vc" 2>/dev/null)
+		vv=""; read -r vv < "$vc" 2>/dev/null
 		case "$vv" in ''|*[!0-9]*) continue ;; esac
 
 		vunit="mv"
@@ -3786,7 +3833,7 @@ read_input_power() {
 			/sys/class/power_supply/usb/input_current_now
 		do
 			[ -r "$ac" ] || continue
-			aa=$(cat "$ac" 2>/dev/null)
+			aa=""; read -r aa < "$ac" 2>/dev/null
 			case "$aa" in ''|*[!0-9-]*) continue ;; esac
 			[ "$aa" -lt 0 ] && aa=$((-aa))
 
@@ -3842,7 +3889,7 @@ read_input_power() {
 	echo "$vb_mv $ib_ma $mw bat"
 }
 
-SESSION_FILE="/data/adb/v2507a_charge_boost.session"
+SESSION_FILE="$DATA_DIR/v2507a_charge_boost.session"
 
 MOD_FINGERPRINTS="9720 11500 15600 11720 7720 6056 5765 4600 4631 13300 17800 20000"
 
@@ -4008,7 +4055,7 @@ dt_u32_at() {
 #   【为什么定义在这里】read_aging_stage() 会用它读缓存里的 stage，
 #   必须保证【赋值先于函数调用执行】。放这里即整个脚本靠前位置，
 #   后续 dt_ensure / dt_cache_load 都复用它，不再重复定义。
-DT_CACHE_FILE="/data/adb/v2507a_charge_boost.dtcache"
+DT_CACHE_FILE="$DATA_DIR/v2507a_charge_boost.dtcache"
 
 read_aging_stage() {
 	local v f stage="" cyc derived
@@ -4753,6 +4800,7 @@ dt_cache_load() {
 }
 
 dt_cache_save() {
+	[ -d "$DATA_DIR" ] || mkdir -p "$DATA_DIR" 2>/dev/null
 	local _stage="$1"
 	{
 		echo "stage=$_stage"
@@ -5049,28 +5097,39 @@ loop() {
 	local last_rc=-1 last_gear="-" last_therm="" rc
 	local pend_rc=-1 pend_cnt=0
 	local PAUSED_ON=0
-	# 上一次观察到的"充电器是否在线"，用于识别【拔线->重新插线】这个会话边界。
-	#   初值给 "0"：守护启动时若本来就插着线，首轮会被当作"新会话"处理 ——
-	#   这正是想要的（带线重启/重装后不该继承上一个会话的记忆）。
 	local last_online="0" _ol
+	WAKE_NOW=0
+	SLEEP_PID=""
+	trap 'WAKE_NOW=1; RC8_STREAK=0; RC4_ONLINE_STREAK=0; [ -n "$SLEEP_PID" ] && kill "$SLEEP_PID" 2>/dev/null' USR1
+	trap '[ -n "$SLEEP_PID" ] && kill "$SLEEP_PID" 2>/dev/null; rm -f "$PIDFILE" 2>/dev/null; release_run_lock; exit 0' TERM INT HUP
+
+	smart_sleep() {
+		local _sec=${1:-2}
+		if [ "$WAKE_NOW" = "1" ]; then
+			WAKE_NOW=0
+			return 0
+		fi
+		sleep "$_sec" &
+		SLEEP_PID=$!
+		wait "$SLEEP_PID" 2>/dev/null
+		SLEEP_PID=""
+		WAKE_NOW=0
+		return 0
+	}
 
 	while true; do
 		# ★ v3568：每轮先打一次心跳（内建重定向，零 fork）
 		beat
 
 		# ---- 临时解除加速（照 120w 模块的 paused 机制）----
-		#   标记存在 -> 把干预全部撤掉后【空转】（进程保留，随时可恢复）。
-		#   与 ACTIVE=3 的区别：那是彻底停手并退出、重启也不回来；
-		#   这里只是暂停，拔掉标记立刻接着干预。
 		if [ -f "$PAUSE_FLAG" ]; then
 			if [ "$PAUSED_ON" != "1" ]; then
 				PAUSED_ON=1
-				# 撤掉干预：判决层解 force + sysfs 交回 + 属性/场景回原值
 				restore_to_system
+				refresh_cache
 				log "Boost paused: cleared inject/node/props/scene; daemon idling"
 			fi
-			# ★ v3569：暂停态同样不刷 status.json（理由同上，前端直读）
-			sleep "$INTERVAL_IDLE"
+			smart_sleep "$INTERVAL_IDLE"
 			beat
 			continue
 		fi
@@ -5078,49 +5137,24 @@ loop() {
 			PAUSED_ON=0
 			log "Boost resumed: pause flag cleared; resuming intervention"
 			profile_fingerprint_fast
-	PROF_FP="$PROF_FP_NOW"
+			PROF_FP="$PROF_FP_NOW"
 			last_rc=-1; last_gear="-"; last_therm=""
 			pend_rc=-1; pend_cnt=0
+			CACHE_TICK=$CACHE_EVERY
 		fi
 
-		# ---- 充电会话边界：拔线 -> 重新插线 ----
-		#   【为什么每轮都要看】守护不像 120w 那样"每次插线都重开"，它是一直
-		#     跑着的主循环；"拔线再插"这个动作只能靠自己观察 online 边沿发现。
-		#   【为什么必须复位】上一次充电末期留下的温度档位、门禁记忆不会自己
-		#     消失（未充电时主循环在 `online=0 -> return 4` 就返回了，压根走不到
-		#     更新分支），于是第二次插线时干预被这些残留挡在门外。用户实测
-		#     "重开一次守护（恢复原厂+重选档位）就好了"，正是因为重开是唯一会
-		#     清空它们的操作。这里把同一个"清空"搬到插线时刻，就不必再手动操作。
-		# ★★★ v3567：未插电极速休眠（本轮核心改造）★★★
-		#   【改造前】主循环每一轮的顺序是：
-		#       检查 pause → 检查拔插线 → 检查档位指纹 → do_once → refresh_cache → sleep
-		#     也就是说，为了"知道没插电"这件事，模块先把所有活儿干了一遍：
-		#     do_once 读十几个 sysfs + 遍历 DT 表 + 算五段电流（~1.6s CPU），
-		#     然后每 3 轮再 fork 一次 refresh_cache（~900ms）。
-		#   【改造后】先花 1 次内建 read（零 fork）问一句"插电了吗"，
-		#     没插电就立刻 continue —— do_once 和 refresh_cache 一次都不跑。
-		#     真正做到了"未充电时约等于 0 后台"。
-		#   【安全性】拔线那一刻仍会完整撤一次干预（vot_release +
-		#     vot_release），不会留下 force_active=1 挂在判决层。
 		read_online_fast
 		if [ "$ONLINE_FAST" != "1" ]; then
 			if [ "$last_online" = "1" ]; then
-				# 刚拔线：这一轮负责把干预撤干净，然后才进休眠
 				VOT_SWEEP_ALL=0
 				vot_release
 				refresh_cache
 				last_online="0"
-				log "Charger unplugged: released all controls; entering deep sleep (zero polling)"
+				last_rc=-1; last_gear="-"; last_therm=""
+				log "Charger unplugged: released all controls; entering idle watch (${INTERVAL_IDLE}s)"
 			fi
-			# ★★★ v3569：未插电时【完全停止】 status.json 轮询 ★★★
-			#   用户要求"日常使用约等于 0 后台"，而这份缓存在未插电时毫无价值：
-			#     WebUI 每次刷新都是先调 getjson【现场直读】（20 秒超时），
-			#     读不到缓存它会自己走直读路径，用户体验完全一样。
-			#   原来每 5 分钟 fork 几十次跑一遍 emit_json，纯属白烧 CPU。
-			#   【唯一代价】KernelSU 管理器刚打开 WebUI 的第一帧可能显示
-			#    上一次的旧数据（最多滞后到上次拔线那一刻），刷新一次即正确。
 			interval_now 4
-			sleep "$SLEEP_NOW"
+			smart_sleep "$SLEEP_NOW"
 			continue
 		fi
 		_ol=$ONLINE_FAST
@@ -5128,6 +5162,7 @@ loop() {
 			session_reset
 			last_rc=-1; last_gear="-"; last_therm=""
 			pend_rc=-1; pend_cnt=0
+			CACHE_TICK=$CACHE_EVERY
 			log "New charge session detected (charger online); reset prior protocol/thermal state"
 		fi
 		last_online="$_ol"
@@ -5150,48 +5185,31 @@ loop() {
 			fi
 
 			log "Hot reload -> $PROFILE_NAME (I_LOW=$I_LOW I_MID=$I_MID I_PEAK=$I_PEAK I_MID2=$I_MID2 I_LOW2=$I_LOW2)"
-
-			do_once >/dev/null 2>&1
-
 			last_rc=-1; last_gear="-"; last_therm=""; pend_rc=-1; pend_cnt=0
+			CACHE_TICK=$CACHE_EVERY
 		fi
 
 		do_once
 		rc=$?
+		if [ "$rc" -eq 8 ]; then
+			RC8_STREAK=$((RC8_STREAK + 1))
+			RC4_ONLINE_STREAK=0
+		elif [ "$rc" -eq 4 ] && [ "$ONLINE_FAST" = "1" ]; then
+			RC4_ONLINE_STREAK=$((RC4_ONLINE_STREAK + 1))
+			RC8_STREAK=0
+		else
+			RC8_STREAK=0
+			RC4_ONLINE_STREAK=0
+		fi
 
-		# ★ v3543：未插电时不做 emit_json。
-		#   【为什么】refresh_cache 的唯一作用是写 status.json 给前端读，
-		#     而 emit_json 单次要 ~900ms（要读十几个 sysfs 节点 + 遍历 DT 表）。
-		#     可未插电时前端显示的 soc/温度这些，2 秒刷一次和 10 秒刷一次
-		#     对用户毫无区别 —— 反正模块也不干预，界面上的数字本来就在变。
-		#   【代价】拔线后再插线，status.json 最多滞后 INTERVAL_IDLE 秒；
-		#     但 WebUI 每轮先 getjson 现场直读（有 20 秒超时），不吃这个缓存。
-		# ★★★ v3569：只有【正在干预】时才刷 status.json ★★★
-		#   rc=0 才是模块真正在工作的状态，此时前端的功率/档位/温度
-		#   都是用户最关心的，必须保持新鲜。
-		#   rc≠0（未插电/过热/SOC超范围/协议未就绪）时模块不干预，
-		#   前端每轮刷新本来就是 getjson 现场直读，不需要这份缓存，
-		#   再轮询写它纯属白烧 CPU。这就是"待机约等于 0 后台"的最后一块。
-		# ★★★ v3572：refresh_cache 降频 ★★★
-		#   【原来的问题】rc=0（正在干预）时每一轮都调
-		#     refresh_cache → emit_json，实测单次 1160ms。
-		#     而主循环间隔只有 2 秒（INTERVAL=2），
-		#     do_once 880ms + emit_json 1160ms = 2040ms，几乎填满 2 秒。
-		#     实测插电时 daemon 占用 43%，就是这么来的。
-		#     （上游旧版在 emit_json 里写过：“折算下来常驻 70% CPU，
-		#      用户感受就是‘没插电、手机却一直发烫’”。）
-		#   【为什么可以降】
-		#     status.json 只是给 WebUI 轮询读的缓存；
-		#     WebUI 每次刷新都会先 getjson 现场直读（不吃这份缓存），
-		#     所以缓存降到 10 秒一次对界面几乎无感。
-		#   【代价】界面上的功率/温度数字最多迟 10 秒，
-		#     但用户点开 WebUI 看到的第一帧仍然是现读的真实值。
 		if [ "$rc" -eq 0 ]; then
 			CACHE_TICK=$((CACHE_TICK + 1))
-			if [ "$CACHE_TICK" -ge "$CACHE_EVERY" ]; then
+			if [ "$rc" -ne "$last_rc" ] || [ "$ST_GEAR" != "$last_gear" ] || [ "$CACHE_TICK" -ge "$CACHE_EVERY" ]; then
 				CACHE_TICK=0
 				refresh_cache
 			fi
+		elif [ "$rc" -ne "$last_rc" ]; then
+			refresh_cache
 		fi
 
 		# ★ v3523 修复：任何"模块没有在干预"的返回码，都必须把判决层交回系统。
@@ -5238,9 +5256,8 @@ loop() {
 				last_rc=$rc
 				last_gear="-"
 			fi
-			# ★ v3543：未插电时降频（同主流程理由）。
 			interval_now "$rc"
-			sleep "$SLEEP_NOW"
+			smart_sleep "$SLEEP_NOW"
 			continue
 		fi
 
@@ -5257,13 +5274,11 @@ loop() {
 			log "  $(fmt_state "$rc")"
 			last_rc=$rc
 			last_gear="$gear"
-			# ★ v3543：未插电时降频（同主流程理由）。
 			interval_now "$rc"
-			sleep "$SLEEP_NOW"
+			smart_sleep "$SLEEP_NOW"
 			continue
 		fi
 
-		# ---- 防抖：同一状态需连续 STABLE_N 次才落盘 ----
 		if [ "$rc" -eq "$pend_rc" ]; then
 			pend_cnt=$((pend_cnt + 1))
 		else
@@ -5272,13 +5287,11 @@ loop() {
 		fi
 
 		if [ "$pend_cnt" -lt "$STABLE_N" ] && [ "$rc" -ne "$last_rc" ]; then
-			# ★ v3543：未插电时降频（同主流程理由）。
 			interval_now "$rc"
-			sleep "$SLEEP_NOW"
+			smart_sleep "$SLEEP_NOW"
 			continue
 		fi
 
-		# ---- 只在【充电状态变化】或【档位变化】时记录 ----
 		if [ "$rc" -ne "$last_rc" ] || [ "$gear" != "$last_gear" ]; then
 
 			if [ "$last_rc" -ne -1 ] || [ "$rc" -ne 4 ]; then
@@ -5287,17 +5300,17 @@ loop() {
 			last_rc=$rc
 			last_gear="$gear"
 		fi
-		# ★ DBG
-		# ★ v3543：未插电时降频轮询（理由见 INTERVAL_IDLE 定义处）。
-		#   rc=4 是"未插线/电流不足/未确认"的统称，此时模块无事可做，
-		#   2 秒一轮纯属空转（实测占 70%~80% CPU）。插电后第一轮立刻切回 2 秒。
 		interval_now "$rc"
-		sleep "$SLEEP_NOW"
+		smart_sleep "$SLEEP_NOW"
 	done
 }
 
 emit_json() {
-	load_profile
+	if [ "$EMIT_SKIP_LOAD" = "1" ]; then
+		EMIT_SKIP_LOAD=0
+	else
+		load_profile
+	fi
 
 	local _soc _temp _ibat _vbat _online _nv _vfl _ocv _pw _tb _tc
 	local _chv="" _ibs="" _pwr="" _psrc=""
@@ -5375,8 +5388,12 @@ emit_json() {
 	}
 
 	local _cells=1
-	_cells=$(read_cells 2>/dev/null)
-	case "$_cells" in 1|2) ;; *) _cells=1 ;; esac
+	if [ -n "$CELLS_CACHE" ]; then
+		_cells="$CELLS_CACHE"
+	else
+		_cells=$(read_cells 2>/dev/null)
+		case "$_cells" in 1|2) CELLS_CACHE="$_cells" ;; *) _cells=1 ;; esac
+	fi
 
 	local _vbat_disp=""
 	if [ -n "$_vbat" ]; then
@@ -5443,10 +5460,35 @@ emit_json() {
 	local _vr=0
 	votable_ready >/dev/null 2>&1 && _vr=1
 
-	local _why _active
-	_why=$(why_inactive "$_soc" "$_tb" "$_tc" "$_online" "$ST_THERM")
-	_active="true"
-	[ -n "$_why" ] && _active="false"
+	local _why="" _active="false" _fastchg="false"
+	if [ "$_online" = "1" ]; then
+		case "$_chv" in
+			''|*[!0-9]*)
+				_proto_supply_uv_fast
+				case "$PROTO_UV_LAST" in
+					''|*[!0-9]*) ;;
+					*) [ "$PROTO_UV_LAST" -ge 7500000 ] && _fastchg="true" ;;
+				esac
+				;;
+			*)
+				[ "$_chv" -ge 7500 ] && _fastchg="true"
+				;;
+		esac
+	fi
+	if [ "$ACTIVE" = "3" ]; then
+		_why="Stock profile: module stopped, charging managed by system."
+		_active="false"
+	elif [ "$_paused" = "true" ]; then
+		_why="Temporarily paused by user"
+		_active="false"
+	elif [ "$_online" = "1" ] && [ "$_fastchg" = "false" ]; then
+		_why="Slow 5V charging (fast-charge protocol inactive); tap Boost Kick to re-negotiate"
+		_active="false"
+	else
+		_why=$(why_inactive "$_soc" "$_tb" "$_tc" "$_online" "$ST_THERM")
+		_active="true"
+		[ -n "$_why" ] && _active="false"
+	fi
 
 	local _B _L1 _L2 _L3 _L4 _LF
 	_B=$VOTE_IBAT
@@ -5607,7 +5649,7 @@ emit_json() {
 	_J="${_J}\"cal\":{\"low\":${_j_low},\"mid\":${_j_mid},\"peak\":${_j_peak},\"mid2\":${_j_mid2},\"low2\":${_j_low2}},"
 	_J="${_J}\"bounds\":{\"min\":${_j_bmin},\"t1\":${_j_bt1},\"t2\":${_j_bt2},\"t3\":${_j_bt3},\"t4\":${_j_bt4},\"max\":${_j_bmax},"
 	_J="${_J}\"stopMin\":${_j_smin},\"stopMax\":${_j_smax}},"
-	_J="${_J}\"intervening\":${_active},\"whyInactive\":\"${_S_why}\","
+	_J="${_J}\"intervening\":${_active},\"fastChg\":${_fastchg},\"whyInactive\":\"${_S_why}\","
 	_J="${_J}\"valid\":\"${_S_valid}\","
 	_J="${_J}\"calMax\":${_j_calmax},\"calDanger\":${_j_caldanger},\"calDt\":${_j_caldt},\"calAbsHard\":${_j_calabs},"
 	# ★ v3515：把超频档状态一起发给前端，界面据此显示开关与红色警示
@@ -5629,7 +5671,11 @@ emit_json() {
 	_J="${_J}\"safecap\":{\"en\":${_j_sfen},\"cap\":${_j_sfcap},\"dropTotal\":${_j_sfdrop}},"
 	_J="${_J}\"dev\":{\"class\":\"${_S_devc}\",\"model\":\"${_S_devm}\"},"
 	_J="${_J}\"caps\":{\"warn\":${_j_cwarn},\"capA\":${_j_ccapa},\"capB\":${_j_ccapb},\"release\":${_j_crel},\"recover\":${_j_crec},\"capAVal\":${_j_capaV},\"capBVal\":${_j_capbV}}"
-	_J="${_J},\"ts\":$(date +%s 2>/dev/null)}"
+	local _sc_inst="false"
+	if [ -d /data/user/0/io.v2507a.chargeui ] || [ -d /data/data/io.v2507a.chargeui ]; then
+		_sc_inst="true"
+	fi
+	_J="${_J},\"shortcut\":${_sc_inst},\"ts\":$(date +%s 2>/dev/null)}"
 	echo "$_J"
 }
 
@@ -5660,15 +5706,110 @@ refresh_cache() {
 		PROF_FP="$_fp_now"
 	fi
 
+	[ -d "$DATA_DIR" ] || mkdir -p "$DATA_DIR" 2>/dev/null
 	emit_json > "$CACHE_TMP" 2>/dev/null
 
 	[ -s "$CACHE_TMP" ] && mv -f "$CACHE_TMP" "$CACHE_FILE"
 	return 0
 }
 
+_kick_restore_port() {
+	[ -w /sys/class/typec/port0/port_type ] && echo dual > /sys/class/typec/port0/port_type 2>/dev/null
+	[ -w /sys/class/tcpc/type_c_port0/typec_role ] && echo 5 > /sys/class/tcpc/type_c_port0/typec_role 2>/dev/null
+}
+
+_kick_renegotiate() {
+	local _kuv=0 _t=0 _knode="" _pe=""
+	[ -w /sys/class/vfcs_class/fchg_disable ] && echo 0 > /sys/class/vfcs_class/fchg_disable 2>/dev/null
+	[ -w /sys/class/vfcs_class/debug_chg_protocol_exit ] && echo 0 > /sys/class/vfcs_class/debug_chg_protocol_exit 2>/dev/null
+	_proto_supply_uv_fast
+	_kuv="${PROTO_UV_LAST:-0}"
+	case "$_kuv" in ''|*[!0-9]*) _kuv=0 ;; esac
+
+	if [ "$_kuv" -lt 7500000 ]; then
+		if [ -w /sys/class/typec/port0/port_type ]; then
+			log "User triggered: Type-C soft replug kick at ${_kuv}uV (no physical replug)"
+			trap '_kick_restore_port' EXIT INT TERM HUP
+			echo source > /sys/class/typec/port0/port_type 2>/dev/null
+			_sleep_short 500000
+			_kick_restore_port
+			trap - EXIT INT TERM HUP
+			# Poll up to 11s for charger re-attach + VFCP/UFCS/PPS/PD ramp to >= 7.5V
+			_t=0
+			while [ "$_t" -lt 22 ]; do
+				_sleep_short 500000
+				_t=$((_t + 1))
+				_proto_supply_uv_fast
+				_kuv="${PROTO_UV_LAST:-0}"
+				case "$_kuv" in ''|*[!0-9]*) _kuv=0 ;; esac
+				if [ "$_kuv" -ge 7500000 ]; then
+					_sleep_short 700000
+					break
+				fi
+				if [ "$_t" -ge 10 ]; then
+					read_online_fast
+					if [ "$ONLINE_FAST" != "1" ] && [ "$_kuv" -lt 1000000 ]; then
+						break
+					fi
+				fi
+			done
+		elif [ -w /sys/class/tcpc/type_c_port0/pd_test ]; then
+			read -r _pe < /sys/class/tcpc/type_c_port0/pe_ready 2>/dev/null
+			if [ "$_pe" = "yes" ]; then
+				log "User triggered: PD hard reset kick at ${_kuv}uV"
+				echo 5 > /sys/class/tcpc/type_c_port0/pd_test 2>/dev/null
+				_t=0
+				while [ "$_t" -lt 16 ]; do
+					_sleep_short 500000
+					_t=$((_t + 1))
+					_proto_supply_uv_fast
+					_kuv="${PROTO_UV_LAST:-0}"
+					case "$_kuv" in ''|*[!0-9]*) _kuv=0 ;; esac
+					[ "$_kuv" -ge 7500000 ] && { _sleep_short 700000; break; }
+				done
+			fi
+		elif [ -w /sys/class/vfcs_class/fchg_disable ]; then
+			log "User triggered: VFCS disable-cycle kick at ${_kuv}uV"
+			echo 1 > /sys/class/vfcs_class/fchg_disable 2>/dev/null
+			sleep 2
+			echo 0 > /sys/class/vfcs_class/fchg_disable 2>/dev/null
+			_t=0
+			while [ "$_t" -lt 12 ]; do
+				_sleep_short 500000
+				_t=$((_t + 1))
+				_proto_supply_uv_fast
+				_kuv="${PROTO_UV_LAST:-0}"
+				case "$_kuv" in ''|*[!0-9]*) _kuv=0 ;; esac
+				[ "$_kuv" -ge 7500000 ] && { _sleep_short 700000; break; }
+			done
+		fi
+	fi
+
+	session_reset
+	do_once >/dev/null 2>&1
+	wake_daemon
+	EMIT_SKIP_LOAD=1 _sync_cache_after_set
+
+	_proto_supply_uv_fast
+	_kuv="${PROTO_UV_LAST:-0}"
+	case "$_kuv" in ''|*[!0-9]*) _kuv=0 ;; esac
+	_knode=""; read -r _knode < "$NODE" 2>/dev/null
+	read_online_fast
+	if [ "$ONLINE_FAST" != "1" ] && [ "$_kuv" -lt 1000000 ]; then
+		echo "OK idle (charger unplugged)"
+	elif [ "$_kuv" -ge 7500000 ]; then
+		log "Kick succeeded: fast charge active at ${_kuv}uV (node=${_knode:-0}mA)"
+		echo "OK kicked fast (online=1 vbus=${_kuv}uV node=${_knode:-0})"
+	else
+		log "Kick finished: still at ${_kuv}uV (5V-only adapter/cable)"
+		echo "OK kicked slow5v (online=1 vbus=${_kuv}uV node=${_knode:-0})"
+	fi
+}
+
 _sync_cache_after_set() {
 	# Atomically refresh status.json after setcal/setoc so WebUI immediately reads
 	# the newly saved profile values (even while unplugged or mid-daemon-cycle).
+	[ -d "$DATA_DIR" ] || mkdir -p "$DATA_DIR" 2>/dev/null
 	local _ct="${CACHE_FILE}.set.$$"
 	emit_json > "$_ct" 2>/dev/null
 	if [ -s "$_ct" ]; then
@@ -5878,7 +6019,9 @@ _cal_batch() {
 	fi
 
 	save_profile || { echo "ERR: Failed to save profile"; return 1; }
-	_sync_cache_after_set
+	apply_now_if_charging
+	wake_daemon
+	EMIT_SKIP_LOAD=1 _sync_cache_after_set
 
 	echo "OK batch=$_done"
 	return 0
@@ -5897,7 +6040,9 @@ set_cal() {
 	fi
 
 	save_profile || { echo "ERR: Failed to save profile"; return 1; }
-	_sync_cache_after_set
+	apply_now_if_charging
+	wake_daemon
+	EMIT_SKIP_LOAD=1 _sync_cache_after_set
 
 	echo "OK $_seg=$_val"
 	return 0
@@ -5983,7 +6128,7 @@ case "$1" in
 		# ⑥ ★ v3533：主动重写 status.json 为真值。
 		#   此时守护已死，文件不会再被更新；不写的话前端读到的还是
 		#   恢复前那份（active=1 / running=true），界面把「原厂」刷回「激进」。
-		local _ctr="${CACHE_FILE}.rs.$$"
+		_ctr="${CACHE_FILE}.rs.$$"
 		emit_json > "$_ctr" 2>/dev/null
 		[ -s "$_ctr" ] && mv -f "$_ctr" "$CACHE_FILE" 2>/dev/null || rm -f "$_ctr" 2>/dev/null
 
@@ -5994,57 +6139,100 @@ case "$1" in
 		echo "      To pause temporarily and resume later, use pause instead of restore."
 		;;
 	pause)
-		# 「临时解除加速」——照 120w 模块的 paused 机制。
-		#   打标记后守护会在下一轮把干预全部撤掉并空转（进程不退出），
-		#   拔掉标记立刻恢复。跨重启有效。
-		#   与 restore 的区别：restore 是彻底停手（写 ACTIVE=3，不再自动回来）。
 		printf '%s\n' "$(date '+%Y-%m-%d %H:%M:%S')" > "$PAUSE_FLAG" 2>/dev/null || {
 			echo "ERR: Failed to write pause flag $PAUSE_FLAG"
 			exit 1
 		}
-		log "User triggered: temporary pause (waiting for daemon to clear controls)"
-
-		# 等守护把注入/节点撤干净（最多 10 秒）
-		_w=0
+		log "User triggered: temporary pause (immediate handback)"
 		votable_ready >/dev/null 2>&1
-		if [ "$VOT_BACKEND" = "sysfs" ] || [ ! -d "$VOT_ROOT/${VOTE_TARGETS%% *}" ]; then
-			while [ "$_w" -lt 10 ]; do
-				_v=$(cat "$NODE" 2>/dev/null)
-				case "$_v" in ''|0) break ;; esac
-				sleep 1
-				_w=$((_w + 1))
-			done
-		else
-			_PT="$VOT_ROOT/${VOTE_TARGETS%% *}/force_active"
-			while [ "$_w" -lt 10 ]; do
-				_v=$(cat "$_PT" 2>/dev/null)
-				case "$_v" in ''|1) ;; *) break ;; esac
-				sleep 1
-				_w=$((_w + 1))
-			done
-		fi
+		restore_to_system >/dev/null 2>&1
+		wake_daemon
+		refresh_cache >/dev/null 2>&1
 		if daemon_running; then
-			echo "Boost paused: daemon cleared controls and is idling (process kept)"
+			echo "Boost paused: controls cleared immediately (daemon idling)"
 		else
 			echo "Boost paused: flag written (daemon not running; stays paused on start)"
 		fi
-		# ★★ v3558：立即刷新 status.json。守护的 refresh_cache 空闲态是 30 秒一次，
-		#   不主动刷的话，WebUI 里 paused 会滞后 20~30 秒才变 true（实测）。
-		refresh_cache >/dev/null 2>&1
 		echo "Resume: $0 resume"
 		;;
 	resume)
 		rm -f "$PAUSE_FLAG" 2>/dev/null
-		log "User triggered: boost resumed (pause flag cleared)"
-		# ★★ v3558：同 pause，立即刷新 status.json，否则 paused 会滞后 20~30 秒。
-		refresh_cache >/dev/null 2>&1
-		# 沿用统一的启动路径（含存活判定与实例清扫）
+		log "User triggered: boost resumed (immediate re-engage)"
+		load_profile >/dev/null 2>&1
 		if daemon_running; then
-			echo "Boost resumed: daemon running, re-engaging within ~2s"
+			apply_now_if_charging
+			wake_daemon
+			echo "Boost resumed: re-engaged immediately"
 		else
 			spawn_daemon
+			apply_now_if_charging
+			wake_daemon
 			echo "Boost resumed: daemon started"
 		fi
+		EMIT_SKIP_LOAD=1 _sync_cache_after_set
+		;;
+	kick)
+		rm -f "$PAUSE_FLAG" 2>/dev/null
+		load_profile >/dev/null 2>&1
+		if [ "$ACTIVE" = "3" ]; then
+			write_profile 1 >/dev/null 2>&1
+		fi
+		daemon_running || spawn_daemon
+		read_online_fast
+		if [ "$ONLINE_FAST" = "1" ]; then
+			_kick_renegotiate
+		else
+			wake_daemon
+			EMIT_SKIP_LOAD=1 _sync_cache_after_set
+			echo "OK idle (charger unplugged)"
+		fi
+		;;
+	shortcut)
+		_sc_pkg="io.v2507a.chargeui"
+		case "$2" in
+			status)
+				if [ -d "/data/user/0/$_sc_pkg" ] || [ -d "/data/data/$_sc_pkg" ]; then
+					echo "installed=1"
+				else
+					echo "installed=0"
+				fi
+				;;
+			create)
+				_sc_dir=$(cd "${0%/*}" 2>/dev/null && pwd)
+				_sc_apk="$_sc_dir/shortcut.apk"
+				[ -f "$_sc_apk" ] || _sc_apk="/data/adb/modules/v2507a_charge_boost/bin/shortcut.apk"
+				if [ ! -f "$_sc_apk" ]; then
+					echo "ERR: shortcut.apk missing"
+					exit 1
+				fi
+				_sc_tmp="/data/local/tmp/.v2507a_shortcut_$$.apk"
+				cp -f "$_sc_apk" "$_sc_tmp" 2>/dev/null && chmod 644 "$_sc_tmp" 2>/dev/null
+				_pm_out=$(pm install -r "$_sc_tmp" 2>&1)
+				_pm_rc=$?
+				rm -f "$_sc_tmp" 2>/dev/null
+				if [ "$_pm_rc" -eq 0 ] || [ -d "/data/user/0/$_sc_pkg" ] || [ -d "/data/data/$_sc_pkg" ]; then
+					refresh_cache >/dev/null 2>&1
+					echo "OK shortcut created"
+				else
+					echo "ERR: pm install failed (${_pm_out})"
+					exit 1
+				fi
+				;;
+			remove)
+				_pm_out=$(pm uninstall "$_sc_pkg" 2>&1)
+				refresh_cache >/dev/null 2>&1
+				if [ ! -d "/data/user/0/$_sc_pkg" ] && [ ! -d "/data/data/$_sc_pkg" ]; then
+					echo "OK shortcut removed"
+				else
+					echo "ERR: pm uninstall failed (${_pm_out})"
+					exit 1
+				fi
+				;;
+			*)
+				echo "Usage: $0 shortcut {status|create|remove}"
+				exit 1
+				;;
+		esac
 		;;
 	stop)
 
@@ -6097,7 +6285,6 @@ case "$1" in
 				;;
 			write)
 				if write_profile "$3"; then
-					load_profile
 					echo "Switched to: $PROFILE_NAME profile"
 					echo "Config file: $PROFILE_FILE"
 					echo "  I_LOW  = $I_LOW    (${SOC_MIN}~${SOC_T1}%)"
@@ -6109,61 +6296,39 @@ case "$1" in
 					if [ "$3" = "3" ]; then
 						echo "Daemon intervention stopped (handed back to stock)"
 						echo "  Node reset method: ${rwhat:-unknown}"
-						echo "  * If shown as requested limit, no pre-intervention backup existed;"
-						echo "    DT table limit was written instead (valid, not factory idle)."
 					else
-						# ★★ v3560 修复：切回 1/2 档时必须【主动拉起守护】★★
-						# 【原缺陷（实测）】write_profile 只写文件，从不启动进程，
-						#   却无条件打印「守护进程运行中，将在 2 秒内热重载」。
-						#   而从原厂档(3)切回来时，守护早已 exit 0、service.sh 也
-						#   一起退出了 —— 此刻系统里没有任何人会拉起它。
-						#   用户看到的现象：点了「激进」，档位显示对了，但模块完全不工作，
-						#   要等 KernelSU 偶然重启 service.sh 才恢复（实测等 25 秒以上，且不保证发生）。
-						# 【修法】原地拉起。spawn_daemon 内部有 launch 锁 + sweep_instances，
-						#   service.sh 也有 mkdir 单实例锁，重复调用是安全的。
-						# 【核对结果】write_profile 内部【已有】spawn_daemon（见 3397 行），
-						#   所以这一步通常已经为真。这里只是把结论如实报出来，
-						#   不再像旧版那样无条件打印"将在 2 秒内热重载"。
 						if daemon_running; then
-							echo "Daemon running; hot-reloading within 2s (same PID)"
+							echo "Daemon running; applied & signaled immediately"
 						else
 							echo "WARN: Failed to launch daemon; please report this output"
 							echo "  Run manually: $0 start"
 						fi
-						
-						# ★★ v3560 修复：切回 1/2 档时【叫醒看门狗】★★
-						# 【原缺陷（实测）】从原厂档(3)切走后，service.sh 早已执行
-						#   "档位=原厂(3)，跳过启动守护进程" 并 exit 0 —— 看门狗没了。
-						#   write_profile 虽然会 spawn_daemon 一次，但那是【一次性】的：
-						#     守护之后若因任何原因退出（协议等待异常、被系统杀、脚本报错），
-						#   就没有任何人再把它拉起来，模块就此永久静默。
-						#   用户看到的现象：切了激进、档位显示对，但模块一直不工作，
-						#   且重启前怎么切都救不回来。
-						# 【修法】这里判断 service.sh 是否在跑，不在就跑起来。
-						#   service.sh 开头有 mkdir 原子单实例锁（见其 take_svc_lock），
-						#   重复调用时会自己判重退出，所以无条件调用是安全的。
-						# 注意：这里在 case 分支内、不在任何函数里，不能用 local。
-						_wd=""; _mod=""; _alive=""
-						for _wp in /proc/[0-9]*; do
-								case "$(tr '\0' ' ' < "$_wp/cmdline" 2>/dev/null)" in
-									*v2507a_charge_boost/service.sh*)
-										_alive=1
-										cg_escape_pid "${_wp#/proc/}"
-										break
-										;;
-								esac
-							done
-							if [ -z "$_alive" ]; then
-								_mod=$(cd "${0%/*}/.." 2>/dev/null && pwd)
-								[ -f "$_mod/service.sh" ] || _mod=$(cd "${0%/*}/../.." 2>/dev/null && pwd)
-								_wd="$_mod/service.sh"
-								[ -f "$_wd" ] || _wd="/data/adb/modules/v2507a_charge_boost/service.sh"
-								if [ -f "$_wd" ]; then
-									nohup /system/bin/sh "$_wd" >/dev/null 2>&1 &
-									cg_escape_pid "$!"
-									echo "Watchdog (service.sh) woken up for auto-restart on unexpected exit"
-								fi
+
+						# Fast O(1) watchdog check via lock pid (eliminates 500+ /proc forks!)
+						_wd=""; _mod=""; _alive=""; _sp=""
+						read -r _sp < "$LOCKDIR/service/pid" 2>/dev/null
+						case "$_sp" in ''|*[!0-9]*) _sp="" ;; esac
+						if [ -n "$_sp" ] && kill -0 "$_sp" 2>/dev/null; then
+							case "$(tr '\0' ' ' < "/proc/$_sp/cmdline" 2>/dev/null)" in
+								*v2507a_charge_boost/service.sh*)
+									_alive=1
+									cg_escape_pid "$_sp"
+									;;
+							esac
+						fi
+						if [ -z "$_alive" ]; then
+							_mod=$(cd "${0%/*}/.." 2>/dev/null && pwd)
+							[ -f "$_mod/service.sh" ] || _mod=$(cd "${0%/*}/../.." 2>/dev/null && pwd)
+							_wd="$_mod/service.sh"
+							[ -f "$_wd" ] || _wd="/data/adb/modules/v2507a_charge_boost/service.sh"
+							if [ -f "$_wd" ]; then
+								_wsh="/system/bin/sh"
+								[ -x /data/adb/ksu/bin/busybox ] && _wsh="/data/adb/ksu/bin/busybox sh"
+								nohup $_wsh "$_wd" >/dev/null 2>&1 &
+								cg_escape_pid "$!"
+								echo "Watchdog (service.sh) woken up"
 							fi
+						fi
 					fi
 				else
 					echo "Usage: $0 profile write 1|2|3"
@@ -6198,7 +6363,7 @@ case "$1" in
 		esac
 		;;
 	status)
-		echo "=== vivo V2507A Charge Boost Module v3580 ==="
+		echo "=== vivo V2507A Charge Boost Module v3581 ==="
 		load_profile
 		SOC=$(read_soc); TEMP=$(read_temp); V=$(read_vbat); I=$(read_ibat "$V")
 		TBD=$(read_temp_desc)
@@ -6881,9 +7046,9 @@ case "$1" in
 		echo "pause_flag=$([ -f "$PAUSE_FLAG" ] && echo 1 || echo 0)"
 
 		# ---- 5. 充电与档位 ----
-		local _ol _st _soc
-		_ol=""; read -r _ol < /sys/class/power_supply/usb/online 2>/dev/null
-		_st=""; read -r _st < /sys/class/power_supply/battery/status 2>/dev/null
+		_ol=""; _st=""; _soc=""
+		read -r _ol < /sys/class/power_supply/usb/online 2>/dev/null
+		read -r _st < /sys/class/power_supply/battery/status 2>/dev/null
 		_soc=$(read_soc 2>/dev/null)
 		# ★ v3578：读不到的项一律给 -1，前端显示「—」，
 		#   不再出现 "?%" / "usb_online=?" 这种半截数据。
@@ -6895,7 +7060,7 @@ case "$1" in
 		echo "active=$ACTIVE"
 
 		# ---- 6. 判决层残留（最容易出问题的地方）----
-		local _t _fa _fv
+		_t=""; _fa=""; _fv=""
 		VOT_OK=""; VOT_BACKEND=""
 		votable_ready >/dev/null 2>&1
 		if [ "$VOT_BACKEND" = "sysfs" ]; then
@@ -6918,19 +7083,17 @@ case "$1" in
 		fi
 
 		# ---- 7. 日志大小 ----
-		local _lsz
 		_lsz=$(stat -c %s "$LOG" 2>/dev/null)
 		echo "log_bytes=${_lsz:-0}"
 
 		# ---- 8. 版本 ----
-		local _mp
 		_mp="${0%/*}/../../module.prop"
 		[ -f "$_mp" ] || _mp="/data/adb/modules/v2507a_charge_boost/module.prop"
 		echo "version=$(sed -n 's/^version=//p' "$_mp" 2>/dev/null)"
 
 		# ---- 9. 综合判定 ----
 		#   只在明确异常时报 warn/fail，避免误报吓人。
-		local _verdict="ok" _reason=""
+		_verdict="ok"; _reason=""
 		#   ★ v3570 修正：判定一律用【长期平均】口径，不用瞬时值。
 		#     【为什么】瞬时窗口 10 秒 < 轮询周期 20 秒，会假零；
 		#       反过来刚重启时 jiffies 全落在小分母上，平均又会虚高。

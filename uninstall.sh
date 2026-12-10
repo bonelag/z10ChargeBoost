@@ -52,7 +52,13 @@ do
 done
 [ -n "$BOOST" ] || BOOST="/data/adb/modules/v2507a_charge_boost/bin/vfcs_boost"
 NODE="/sys/class/vfcs_class/fchg_fcc_ma"
-ORIG_FILE="/data/adb/v2507a_charge_boost.orig"
+DATA_DIR="/data/adb/z10chargeboost"
+LEGACY_PREFIX="/data/adb/v2507a_charge_boost"
+LOG_FILE="$DATA_DIR/v2507a_charge_boost.log"
+PIDFILE="$DATA_DIR/v2507a_charge_boost.pid"
+LOCKDIR="$DATA_DIR/v2507a_charge_boost.lock"
+ORIG_FILE="$DATA_DIR/v2507a_charge_boost.orig"
+[ -f "$ORIG_FILE" ] || [ ! -f "${LEGACY_PREFIX}.orig" ] || ORIG_FILE="${LEGACY_PREFIX}.orig"
 
 # DT 档位表
 #
@@ -606,10 +612,19 @@ if [ -x "$BOOST" ]; then
 fi
 
 # 兜底：按 pidfile 再杀一次守护
-if [ -f /data/adb/v2507a_charge_boost.pid ]; then
-	kill "$(cat /data/adb/v2507a_charge_boost.pid)" 2>/dev/null
-	rm -f /data/adb/v2507a_charge_boost.pid
-fi
+for _pidf in "$PIDFILE" "${LEGACY_PREFIX}.pid"; do
+	if [ -f "$_pidf" ]; then
+		_dpid=""
+		read -r _dpid < "$_pidf" 2>/dev/null
+		case "$_dpid" in ''|*[!0-9]*) _dpid="" ;; esac
+		if [ -n "$_dpid" ] && kill -0 "$_dpid" 2>/dev/null; then
+			case "$(tr '\0' ' ' < "/proc/$_dpid/cmdline" 2>/dev/null)" in
+				*vfcs_boost*__daemon*|*vb.sh*__daemon*) kill "$_dpid" 2>/dev/null ;;
+			esac
+		fi
+		rm -f "$_pidf"
+	fi
+done
 
 # 兜底：按真实进程清扫所有遗留守护实例
 #   改为「同时含 vfcs_boost/vb.sh 与 __daemon」的精确判定。
@@ -618,7 +633,7 @@ for p in $(ps -A -o pid,args 2>/dev/null | awk '
 	case "$p" in ''|*[!0-9]*) continue ;; esac
 	kill -9 "$p" 2>/dev/null
 done
-rm -rf /data/adb/v2507a_charge_boost.lock
+rm -rf "$LOCKDIR" "${LEGACY_PREFIX}.lock"
 
 # ---- ③ 兜底链（与 restore_to_system 同序：orig → DT → 兜底）----
 # 【为什么不能只写 9720】那是 K80 Ultra 的标定值，
@@ -645,7 +660,8 @@ case "$_cur_node" in ''|*[!0-9]*) _cur_node="" ;; esac
 #       wrote=1
 #   完全匹配不上 —— 这个判据从来没生效过，等于白写。
 #   现在两种格式都认（wrote=1 / :written），并额外校验 boot_id 是否本次开机。
-_sf=/data/adb/v2507a_charge_boost.session
+_sf="$DATA_DIR/v2507a_charge_boost.session"
+[ -s "$_sf" ] || [ ! -s "${LEGACY_PREFIX}.session" ] || _sf="${LEGACY_PREFIX}.session"
 if [ -s "$_sf" ]; then
 	_sf_c=$(cat "$_sf" 2>/dev/null)
 	case "$_sf_c" in
@@ -655,7 +671,8 @@ fi
 
 # c) 指纹：把 profile 里的分段电流/总闸收集成一个候选集
 #    （必须在删 profile 之前读）
-_pf0="/data/adb/v2507a_charge_boost.profile"
+_pf0="$DATA_DIR/v2507a_charge_boost.profile"
+[ -f "$_pf0" ] || [ ! -f "${LEGACY_PREFIX}.profile" ] || _pf0="${LEGACY_PREFIX}.profile"
 FP_LIST=""
 if [ -f "$_pf0" ]; then
 	while IFS='=' read -r _k _v; do
@@ -801,7 +818,8 @@ if [ -z "$DONE" ]; then
 	fi
 fi
 
-echo "v2507a_charge_boost: uninstalled, restore method = ${DONE}" >> /data/adb/v2507a_charge_boost.log 2>/dev/null
+mkdir -p "$DATA_DIR" 2>/dev/null
+echo "v2507a_charge_boost: uninstalled, restore method = ${DONE}" >> "$LOG_FILE" 2>/dev/null
 
 # =============================================================================
 # =============================================================================
@@ -830,7 +848,7 @@ _vote_release() {
 		if [ "$_cur" = "1" ]; then
 			echo 0 > "$_d/force_active" 2>/dev/null \
 				&& echo "v2507a_charge_boost: voter $_vt force_active released" \
-				     >> /data/adb/v2507a_charge_boost.log 2>/dev/null
+				     >> "$LOG_FILE" 2>/dev/null
 		fi
 	fi
 	return 0
@@ -844,7 +862,8 @@ _vote_release() {
 #   ② 漏了 USER_IBUS。默认注入目标是 USER_IBAT + USER_IBUS 两路，
 #      只放 USER_IBAT 会让 IBUS 的 force_active=1 残留。
 #      （正常路径下开头的 "$BOOST restore" 已覆盖，这里是 stop 失败时的兜底。）
-_pf="/data/adb/v2507a_charge_boost.profile"
+_pf="$DATA_DIR/v2507a_charge_boost.profile"
+[ -f "$_pf" ] || [ ! -f "${LEGACY_PREFIX}.profile" ] || _pf="${LEGACY_PREFIX}.profile"
 if [ -f "$_pf" ]; then
 	while IFS='=' read -r _k _v; do
 		case "$_k" in
@@ -872,7 +891,8 @@ _vote_release "USER_IBUS"
 #   safe_props_apply 跑过之后才被改。从没生效过的机器上卸载，
 #   这些写入纯属【把用户自己设的状态改掉】—— 卸载变成了改写。
 #   现在只在台账里确实记过该项时才还原。
-_g_orig=/data/adb/v2507a_charge_boost.guard_orig
+_g_orig="$DATA_DIR/v2507a_charge_boost.guard_orig"
+[ -f "$_g_orig" ] || [ ! -f "${LEGACY_PREFIX}.guard_orig" ] || _g_orig="${LEGACY_PREFIX}.guard_orig"
 _g_cms=/sys/class/cms_class
 _g_get(){
 	[ -f "$_g_orig" ] || { echo ""; return; }
@@ -899,11 +919,11 @@ if [ -f "$_g_orig" ]; then
 	if [ -n "$_g_gate" ] && [ -f "$_g_cms/htccc_enable" ]; then
 		echo "$_g_gate" > "$_g_cms/htccc_enable" 2>/dev/null
 		echo "v2507a_charge_boost: restored htccc_enable=$_g_gate" \
-			>> /data/adb/v2507a_charge_boost.log 2>/dev/null
+			>> "$LOG_FILE" 2>/dev/null
 	fi
 else
 	echo "v2507a_charge_boost: no guard backup; skipping scene/prop/htccc restore" \
-		>> /data/adb/v2507a_charge_boost.log 2>/dev/null
+		>> "$LOG_FILE" 2>/dev/null
 fi
 for _k in battery_charge_limit all_bypass_charge_support game_bypass_charge_flag \
           ai_charge_rate_support disable_intell_charge; do
@@ -915,7 +935,7 @@ for _k in battery_charge_limit all_bypass_charge_support game_bypass_charge_flag
 	fi
 	setprop "persist.vivo.$_k" "$_o" 2>/dev/null
 	echo "v2507a_charge_boost: restored persist.vivo.$_k=$_o" \
-		>> /data/adb/v2507a_charge_boost.log 2>/dev/null
+		>> "$LOG_FILE" 2>/dev/null
 done
 rm -f "$_g_orig" 2>/dev/null
 
@@ -924,46 +944,45 @@ rm -f "$_g_orig" 2>/dev/null
 #   存着上一轮完整的 emit_json 快照（含节点值/温度/开关）。若卸载不清，
 #   下次安装后 WebUI 在守护启动前会先读到这份过期快照，
 #   显示的是"上一次安装的旧状态"，看起来像"装了没生效"。
-rm -f /data/adb/v2507a_charge_boost.profile
-rm -f /data/adb/v2507a_charge_boost.orig
-rm -f /data/adb/v2507a_charge_boost.session
-# voter 台账与会话标记：同清（台账存的是"注入前的 force 原值"，
-#   留旧值会在下次安装时把过时值当成"当前原值"交回，写错）
-rm -f /data/adb/v2507a_charge_boost.vot_orig
-rm -f /data/adb/v2507a_charge_boost.vot_session
-# ★ v3.5.11 补：votset 手动钉住目标的标记。
-#   旧版漏清 → 卸载后重装，守护一启动就沿用上次钉的目标，
-#   表现为"重装后行为与卸载前不一样"，且没有任何提示。
-rm -f /data/adb/v2507a_charge_boost.vot_target
-# 高压体系标记：卸载即清，下次安装重新观察本机
-rm -f /data/adb/v2507a_charge_boost.highv
-rm -f /data/adb/v2507a_charge_boost.keys.tmp
-# 「临时解除加速」标记：卸载必清。
-#   【为什么要清】留着的話，用户卸载后重装，守护一启动就看到该标记 →
-#   撤掉干预后空转，表现为"装上就不工作"，极难排查。
-rm -f /data/adb/v2507a_charge_boost.paused
-# 守护缓存（见上方说明）
-rm -f /data/adb/v2507a_charge_boost.status.json
-rm -f /data/adb/v2507a_charge_boost.status.json.tmp
-# ★ v3534：DT 表探测缓存。不清的话卸载后会在 /data/adb 留一个孤儿文件。
-rm -f /data/adb/v2507a_charge_boost.dtcache
-rm -f /data/adb/v2507a_charge_boost.dtcache.tmp
-# 进程残留
-rm -f /data/adb/v2507a_charge_boost.beat
-rm -f /data/adb/v2507a_charge_boost.mark
-rm -f /data/adb/v2507a_charge_boost.pid
-rm -rf /data/adb/v2507a_charge_boost.lock
-rm -f /data/adb/v2507a_charge_boost.baseline
-rm -f /data/adb/v2507a_charge_boost.capture
-rm -f /data/adb/v2507a_charge_boost.baseline.tmp.*
-
-# ★ v3528 补：日志文件本身与轮转备份。
-#   旧版只往 .log 里追加卸载记录，从不删除 —— 卸载后 /data/adb 会留下
-#   一份几十 KB 的孤儿日志（实测已积累 92KB），重装后还会接着写，
-#   日志里的"上一次安装"记录与本次混在一起，排查时极易误判。
-rm -f /data/adb/v2507a_charge_boost.log
-rm -f /data/adb/v2507a_charge_boost.log.1
-rm -f /data/adb/v2507a_charge_boost.log.old
+for _base in "$DATA_DIR/v2507a_charge_boost" "$LEGACY_PREFIX"; do
+	rm -f "${_base}.profile" "${_base}.profile.tmp."*
+	rm -f "${_base}.orig"
+	rm -f "${_base}.session"
+	# voter 台账与会话标记：同清
+	rm -f "${_base}.vot_orig"
+	rm -f "${_base}.vot_session"
+	# ★ v3.5.11 补：votset 手动钉住目标的标记
+	rm -f "${_base}.vot_target"
+	# 高压体系标记与防掉档备份
+	rm -f "${_base}.highv"
+	rm -f "${_base}.guard_orig"
+	rm -f "${_base}.keys.tmp" "${_base}.keys.tmp.x"
+	# 「临时解除加速」标记：卸载必清
+	rm -f "${_base}.paused"
+	# 守护缓存
+	rm -f "${_base}.status.json" "${_base}.status.json.tmp" \
+		"${_base}.status.json.set."* "${_base}.status.json.sw."* "${_base}.status.json.rs."*
+	# ★ v3534：DT 表探测缓存
+	rm -f "${_base}.dtcache" "${_base}.dtcache.tmp"
+	# 进程残留
+	rm -f "${_base}.beat"
+	rm -f "${_base}.mark"
+	rm -f "${_base}.pid"
+	rm -rf "${_base}.lock"
+	rm -f "${_base}.baseline"
+	rm -f "${_base}.capture"
+	rm -f "${_base}.baseline.tmp."*
+	# ★ v3528 补：日志文件本身与轮转备份
+	rm -f "${_base}.log"
+	rm -f "${_base}.log.1"
+	rm -f "${_base}.log.old"
+	rm -f "${_base}.uninstall.log"
+done
+rm -rf "$DATA_DIR/tmp"
+# Remove companion launcher shortcut app if installed
+if [ -d /data/user/0/io.v2507a.chargeui ] || [ -d /data/data/io.v2507a.chargeui ]; then
+	pm uninstall io.v2507a.chargeui >/dev/null 2>&1
+fi
 
 # ---- 3. 终局清扫：再杀一次守护与看门狗 ----
 #   【为什么开头杀过还要再杀】开头清扫与"解除注入/还原属性"之间隔着
@@ -976,7 +995,7 @@ for p in $(ps -A -o pid,args 2>/dev/null | awk '
 	case "$p" in ''|*[!0-9]*) continue ;; esac
 	kill -9 "$p" 2>/dev/null
 done
-rm -rf /data/adb/v2507a_charge_boost.lock
+rm -rf "$LOCKDIR" "${LEGACY_PREFIX}.lock"
 
 # ---- 4. 最终校验：节点是否真的交回了 ----
 #   ★ v3530 修：原来这两行是 echo >> .log，但第 913 行刚刚才 rm -f 掉 .log，
@@ -984,7 +1003,8 @@ rm -rf /data/adb/v2507a_charge_boost.lock
 #   下次重装后日志里根本没有「上一次是怎么卸的」——
 #   这正是排查「卸载后快充异常」时最缺的一条证据。
 #   现在改成先写，再重新落一份极简收尾日志（只留卸载结论，不保留历史噪音）。
-_TAIL_LOG="/data/adb/v2507a_charge_boost.uninstall.log"
+mkdir -p "$DATA_DIR" 2>/dev/null
+_TAIL_LOG="$DATA_DIR/v2507a_charge_boost.uninstall.log"
 {
 	echo "==== $(date '+%Y-%m-%d %H:%M:%S') module uninstall ===="
 	echo "fchg_fcc_ma final value = $(cat "$NODE" 2>/dev/null)"
@@ -996,7 +1016,7 @@ _TAIL_LOG="/data/adb/v2507a_charge_boost.uninstall.log"
 		echo "  $_t fa=$(cat "$_dd/force_active" 2>/dev/null) fv=$(cat "$_dd/force_val" 2>/dev/null)"
 	done
 	echo "remaining runtime files:"
-	ls /data/adb/v2507a_charge_boost.* 2>/dev/null | sed 's/^/  /'
+	ls -d "$DATA_DIR"/v2507a_charge_boost.* "${LEGACY_PREFIX}".* 2>/dev/null | sed 's/^/  /'
 	echo "(should be empty or contain only this log)"
 } > "$_TAIL_LOG" 2>/dev/null
 

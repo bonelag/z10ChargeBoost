@@ -1,6 +1,6 @@
 #!/system/bin/sh
 # ============================================================
-#  v2507a_charge_boost · service.sh  ★ v3580 V2507A 原生适配 ★
+#  v2507a_charge_boost · service.sh  ★ v3581 V2507A 原生适配 ★
 # ============================================================
 #  【为什么要重写】
 #    旧看门狗每 15 秒做一次存活检查，用的是：
@@ -32,13 +32,18 @@ if [ -f "$MODDIR/bin/vfcs_boost" ]; then
 else
 	BOOST="$MODDIR/system/bin/vfcs_boost"
 fi
-SVC_SIG="$BOOST|v3580"
-PROFILE_FILE="/data/adb/v2507a_charge_boost.profile"
-LOG_FILE=/data/adb/v2507a_charge_boost.log
-PIDFILE=/data/adb/v2507a_charge_boost.pid
-LOCKDIR="/data/adb/v2507a_charge_boost.lock"
+SVC_SIG="$BOOST|v3581"
+SH_EXEC="/system/bin/sh"
+[ -x /data/adb/ksu/bin/busybox ] && SH_EXEC="/data/adb/ksu/bin/busybox sh"
+DATA_DIR="/data/adb/z10chargeboost"
+[ -d "$DATA_DIR" ] || mkdir -p "$DATA_DIR" 2>/dev/null
+PROFILE_FILE="$DATA_DIR/v2507a_charge_boost.profile"
+LOG_FILE="$DATA_DIR/v2507a_charge_boost.log"
+PIDFILE="$DATA_DIR/v2507a_charge_boost.pid"
+LOCKDIR="$DATA_DIR/v2507a_charge_boost.lock"
 SVC_LOCK="$LOCKDIR/service"
-HEARTBEAT=/data/adb/v2507a_charge_boost.beat
+HEARTBEAT="$DATA_DIR/v2507a_charge_boost.beat"
+DT_CACHE_FILE="$DATA_DIR/v2507a_charge_boost.dtcache"
 
 CTL=/sys/class/vfcs_class/fchg_fcc_ma
 
@@ -80,6 +85,7 @@ read_log_en() {
 
 log() {
 	[ "$LOG_EN_ON" = "1" ] || return 0
+	[ -d "$DATA_DIR" ] || mkdir -p "$DATA_DIR" 2>/dev/null
 	echo "$(date '+%m-%d %H:%M:%S') [service] $*" >> "$LOG_FILE" 2>/dev/null
 }
 
@@ -174,9 +180,70 @@ read_active() {
 	return 0
 }
 
+migrate_legacy_data() {
+	local _has=0 _p _ext _old _new _lp="/data/adb/v2507a_charge_boost"
+	for _old in "${_lp}".*; do
+		[ -e "$_old" ] && { _has=1; break; }
+	done
+	[ "$_has" = "1" ] || return 0
+
+	[ -d "$DATA_DIR" ] || mkdir -p "$DATA_DIR" 2>/dev/null
+
+	# Hand off from any legacy watchdog/daemon still using /data/adb/v2507a_charge_boost.*
+	# Verify /proc/<pid>/cmdline first so a recycled PID after reboot is never killed.
+	_p=""
+	read -r _p < "${_lp}.lock/service/pid" 2>/dev/null
+	case "$_p" in ''|*[!0-9]*) _p="" ;; esac
+	if [ -n "$_p" ] && [ "$_p" != "$$" ] && kill -0 "$_p" 2>/dev/null; then
+		case "$(tr '\0' ' ' < "/proc/$_p/cmdline" 2>/dev/null)" in
+			*charge_boost*service.sh*)
+				kill "$_p" 2>/dev/null
+				sleep 1
+				kill -0 "$_p" 2>/dev/null && kill -9 "$_p" 2>/dev/null
+				;;
+		esac
+	fi
+	_p=""
+	read -r _p < "${_lp}.pid" 2>/dev/null
+	case "$_p" in ''|*[!0-9]*) _p="" ;; esac
+	if [ -n "$_p" ] && [ "$_p" != "$$" ] && kill -0 "$_p" 2>/dev/null; then
+		case "$(tr '\0' ' ' < "/proc/$_p/cmdline" 2>/dev/null)" in
+			*vfcs_boost*__daemon*)
+				kill "$_p" 2>/dev/null
+				sleep 1
+				kill -0 "$_p" 2>/dev/null && kill -9 "$_p" 2>/dev/null
+				;;
+		esac
+	fi
+
+	for _ext in profile paused orig vot_orig vot_target highv guard_orig log log.1; do
+		_old="${_lp}.${_ext}"
+		_new="${DATA_DIR}/v2507a_charge_boost.${_ext}"
+		[ -f "$_old" ] || continue
+		if [ ! -e "$_new" ] || [ "$_old" -nt "$_new" ]; then
+			mv -f "$_old" "$_new" 2>/dev/null
+		else
+			rm -f "$_old" 2>/dev/null
+		fi
+	done
+
+	rm -rf "${_lp}.lock" 2>/dev/null
+	rm -f "${_lp}.pid" "${_lp}.beat" "${_lp}.mark" \
+		"${_lp}.status.json" "${_lp}.status.json.tmp" \
+		"${_lp}.status.json.set."* "${_lp}.status.json.sw."* "${_lp}.status.json.rs."* \
+		"${_lp}.dtcache" "${_lp}.dtcache.tmp" \
+		"${_lp}.session" "${_lp}.vot_session" \
+		"${_lp}.keys.tmp" "${_lp}.keys.tmp.x" \
+		"${_lp}.profile.tmp."* \
+		"${_lp}.baseline" "${_lp}.capture" "${_lp}.baseline.tmp."* \
+		"${_lp}.log.old" "${_lp}.uninstall.log" 2>/dev/null
+	return 0
+}
+
 if ! take_svc_lock; then
 	exit 0
 fi
+migrate_legacy_data
 read_log_en
 # ★ v3578：TERM/INT/HUP 收到后必须真的退出。
 #   旧写法 `trap 'release_svc_lock' EXIT INT TERM HUP` 只放锁不退出 ——
@@ -186,7 +253,7 @@ read_log_en
 trap 'release_svc_lock; exit 0' EXIT
 trap 'exit 0' INT TERM HUP
 
-log "service.sh started (pid=$$) [v3580]"
+log "service.sh started (pid=$$) [v3581]"
 
 # Wait for sysfs node ready (up to 30s)
 i=0
@@ -391,9 +458,8 @@ CG_SELF_CHECK() {
 cg_thaw "$$"
 log "Watchdog initial cgroup: $(grep '^0::' /proc/$$/cgroup 2>/dev/null | cut -d: -f3)"
 
-"$BOOST" stop >/dev/null 2>&1
-sleep 1
-"$BOOST" start
+$SH_EXEC "$BOOST" stop >/dev/null 2>&1
+$SH_EXEC "$BOOST" start
 _DPID=$(cat "$PIDFILE" 2>/dev/null)
 log "Daemon started (pid=${_DPID})"
 
@@ -402,8 +468,8 @@ if [ -n "$_DPID" ]; then
 	log "Daemon cgroup: $(grep '^0::' /proc/$_DPID/cgroup 2>/dev/null | cut -d: -f3)"
 fi
 
-"$BOOST" getjson >/dev/null 2>&1
-if [ -f /data/adb/v2507a_charge_boost.dtcache ]; then
+$SH_EXEC "$BOOST" getjson >/dev/null 2>&1
+if [ -f "$DT_CACHE_FILE" ]; then
 	log "DT cache prewarmed"
 else
 	log "DT cache prewarm skipped/incomplete (will retry on next getjson)"
@@ -419,9 +485,10 @@ BAD=0
 #   每一轮开始前用【内建重定向】建一个空标记文件（: > file，不 fork），
 #   sleep 之后用【内建 test -nt】比较 heartbeat 是否比标记新。
 #   这样"是否卡死"的整个判断过程没有一个子进程。
-MARK=/data/adb/v2507a_charge_boost.mark
+MARK="$DATA_DIR/v2507a_charge_boost.mark"
 
 while :; do
+	[ -d "$DATA_DIR" ] || mkdir -p "$DATA_DIR" 2>/dev/null
 	: > "$MARK" 2>/dev/null
 	sleep "$WATCH_IV"
 
@@ -439,7 +506,7 @@ while :; do
 	read_active
 	if [ "$ACTIVE_NOW" = "3" ]; then
 		log "Watchdog: profile switched to Stock(3), stopping keepalive and exiting"
-		"$BOOST" stop >>"$LOG_OUT" 2>&1
+		$SH_EXEC "$BOOST" stop >>"$LOG_OUT" 2>&1
 		exit 0
 	fi
 
@@ -472,7 +539,7 @@ while :; do
 		sleep "$nap"
 	fi
 
-	"$BOOST" start >>"$LOG_OUT" 2>&1
+	$SH_EXEC "$BOOST" start >>"$LOG_OUT" 2>&1
 	_p_new=""
 	read -r _p_new < "$PIDFILE" 2>/dev/null
 	_cg_ok=1

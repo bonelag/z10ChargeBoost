@@ -20,3 +20,11 @@ _set_exec "$MODPATH/service.sh"
 _set_exec "$MODPATH/action.sh"
 _set_exec "$MODPATH/logdump.sh"
 _set_exec "$MODPATH/uninstall.sh"
+if [ -f "$MODPATH/bin/shortcut.apk" ]; then
+	if command -v set_perm >/dev/null 2>&1; then
+		set_perm "$MODPATH/bin/shortcut.apk" 0 0 0644
+	else
+		chown 0:0 "$MODPATH/bin/shortcut.apk" 2>/dev/null
+		chmod 0644 "$MODPATH/bin/shortcut.apk" 2>/dev/null
+	fi
+fi

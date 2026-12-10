@@ -15,9 +15,11 @@ done
 [ -n "$BOOST" ] || BOOST="$MODDIR/bin/vfcs_boost"
 
 NODE="/sys/class/vfcs_class/fchg_fcc_ma"
-PROFILE_FILE="/data/adb/v2507a_charge_boost.profile"
-PIDFILE="/data/adb/v2507a_charge_boost.pid"
-KEYFILE="/data/adb/v2507a_charge_boost.keys.tmp"
+DATA_DIR="/data/adb/z10chargeboost"
+[ -d "$DATA_DIR" ] || mkdir -p "$DATA_DIR" 2>/dev/null
+PROFILE_FILE="$DATA_DIR/v2507a_charge_boost.profile"
+PIDFILE="$DATA_DIR/v2507a_charge_boost.pid"
+KEYFILE="$DATA_DIR/v2507a_charge_boost.keys.tmp"
 RESTORE_MA=0
 
 READ_TIMEOUT=15     # Menu inactivity timeout (seconds)
@@ -103,7 +105,8 @@ start_keyreader() {
 	command -v getevent >/dev/null 2>&1 || return 1
 	ls /dev/input/event* >/dev/null 2>&1 || return 1
 
-	# 临时文件放在 /data/adb（与模块其他运行时文件同目录）
+	# 临时文件放在 /data/adb/z10chargeboost（与模块其他运行时文件同目录）
+	[ -d "$DATA_DIR" ] || mkdir -p "$DATA_DIR" 2>/dev/null
 	rm -f "$KEYFILE" 2>/dev/null
 	: > "$KEYFILE" 2>/dev/null || return 1
 
